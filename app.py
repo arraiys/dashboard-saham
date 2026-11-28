@@ -114,7 +114,73 @@ with st.sidebar:
         risiko_pct = st.slider("Maks rugi per transaksi (% modal)", 0.5, 3.0, 1.0, 0.5)
         dana = max(0, kas - modal * cadangan / 100)
         st.caption(f"Dana yang boleh dipakai beli: Rp{dana:,.0f}")
+    st.header("💼 Posisi Saya")
+    try:
+        awal_pos = st.query_params.get("posisi", "").replace("|", "\n")
+    except Exception:
+        awal_pos = ""
+    teks_pos = st.text_area("Saham yang sedang dipegang — satu per baris: KODE, lot, harga beli",
+                            awal_pos, placeholder="PGAS, 13, 1542\nADRO, 6, 2404", height=110)
+    simpan_pos = "|".join(b.strip() for b in teks_pos.splitlines() if b.strip())
+    try:
+        if simpan_pos != st.query_params.get("posisi", ""):
+            st.query_params["posisi"] = simpan_pos
+    except Exception:
+        pass
+    st.caption("Harga beli = Avg Price di portofolio Stockbit. Posisi tersimpan di "
+               "alamat halaman — simpan/bookmark halamannya agar tidak perlu ketik ulang.")
     st.caption("Bukan ajakan jual/beli. Selalu cek ulang sebelum transaksi.")
+
+from intraday import ambil, analisis, auto_order, info_ihsg, kondisi_ihsg  # noqa: E402
+from posisi import analisa_posisi, auto_order_posisi, parse_posisi  # noqa: E402
+
+
+@st.cache_data(ttl=300)          # intraday: perbarui tiap 5 menit
+def muat_intraday(kode):
+    return ambil(kode)
+
+
+@st.cache_data(ttl=300)
+def muat_ihsg():
+    return info_ihsg()
+
+
+# ================= POSISI SAYA (tampil di kedua mode) =================
+posisi_list, posisi_salah = parse_posisi(teks_pos)
+if posisi_salah:
+    st.sidebar.error("Format tidak terbaca: " + " | ".join(posisi_salah))
+if posisi_list:
+    st.subheader("💼 Posisi Saya")
+    try:
+        ihsg_pos = muat_ihsg()
+    except Exception:
+        ihsg_pos = None
+    hasil_p = []
+    for kode, lot, hb in posisi_list:
+        try:
+            d, i = muat_intraday(kode)
+            hasil_p.append(analisa_posisi(kode, lot, hb, d, i, ihsg_pos, SYARIAH))
+        except Exception as e:
+            hasil_p.append({"Kode": kode, "Saran": f"ERROR: {e}"})
+    tp = pd.DataFrame(hasil_p)
+    warna_p = {"JUAL": "background-color:#b71c1c;color:white",
+               "WASPADA": "background-color:#f9a825;color:black",
+               "JUAL SEBAGIAN": "background-color:#1b5e20;color:white",
+               "AMBIL UNTUNG": "background-color:#1b5e20;color:white",
+               "NAIKKAN SL": "background-color:#1565c0;color:white",
+               "TAHAN": "background-color:#424242;color:white"}
+    kol_p = [c for c in tp.columns if not c.startswith("_")]
+    fmt_p = {k: v for k, v in {"Chg%": "{:+.2f}%", "U/R (Rp)": "{:+,.0f}", "U/R %": "{:+.2f}%",
+                               "Harga beli": "{:,.2f}"}.items() if k in kol_p}
+    st.dataframe(tp[kol_p].style.map(lambda v: warna_p.get(v, ""), subset=["Saran"])
+                 .format(fmt_p, na_rep="-"), hide_index=True, use_container_width=True)
+    if "U/R (Rp)" in tp:
+        st.caption(f"Total untung/rugi (setelah biaya jual): Rp{tp['U/R (Rp)'].sum():+,.0f} • "
+                   "SL awal = harga beli − 1x ATR harian • TP1/TP2 = 1,5x/2,5x risiko • "
+                   "SL dinaikkan otomatis saat untung ≥ 1x ATR • BEP = harga jual minimal "
+                   "agar tidak rugi setelah biaya")
+    st.code("\n\n".join(auto_order_posisi(x) for _, x in tp.iterrows()), language=None)
+    st.divider()
 
 if not kode_list:
     st.info("Belum ada saham syariah untuk ditampilkan.")
@@ -122,16 +188,6 @@ if not kode_list:
 
 # ================= MODE INTRADAY (SahamAI) =================
 if mode_analisa.startswith("Intraday"):
-    from intraday import ambil, analisis, auto_order, info_ihsg, kondisi_ihsg
-
-    @st.cache_data(ttl=300)          # intraday: perbarui tiap 5 menit
-    def muat_intraday(kode):
-        return ambil(kode)
-
-    @st.cache_data(ttl=300)
-    def muat_ihsg():
-        return info_ihsg()
-
     ihsg = None
     try:
         ihsg = muat_ihsg()
