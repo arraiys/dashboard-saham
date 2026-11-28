@@ -120,7 +120,9 @@ with st.sidebar:
     except Exception:
         awal_pos = ""
     teks_pos = st.text_area("Saham yang sedang dipegang — satu per baris: KODE, lot, harga beli",
-                            awal_pos, placeholder="PGAS, 13, 1542\nADRO, 6, 2404", height=110)
+                            awal_pos, placeholder="contoh (hapus & ketik posisi Anda):\nPGAS, 13, 1542\nADRO, 6, 2404",
+                            height=110)
+    st.caption("Setelah mengetik: ketuk di luar kotak (HP) atau tekan Ctrl+Enter (laptop).")
     simpan_pos = "|".join(b.strip() for b in teks_pos.splitlines() if b.strip())
     try:
         if simpan_pos != st.query_params.get("posisi", ""):
@@ -149,6 +151,9 @@ def muat_ihsg():
 posisi_list, posisi_salah = parse_posisi(teks_pos)
 if posisi_salah:
     st.sidebar.error("Format tidak terbaca: " + " | ".join(posisi_salah))
+if not posisi_list:
+    st.info("💼 Punya saham yang sedang dipegang? Ketik di sidebar bagian **Posisi Saya** "
+            "(KODE, lot, harga beli) untuk mendapat saran TAHAN / JUAL / NAIKKAN SL.")
 if posisi_list:
     st.subheader("💼 Posisi Saya")
     try:
