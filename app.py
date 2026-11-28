@@ -106,9 +106,14 @@ with st.sidebar:
         rr1 = st.slider("Take Profit 1 (x risiko)", 1.0, 3.0, 1.5, 0.5)
         rr2 = st.slider("Take Profit 2 (x risiko)", 2.0, 5.0, 3.0, 0.5)
     else:
-        modal = st.number_input("Modal trading (Rp)", 1_000_000, 10_000_000_000,
-                                10_000_000, 1_000_000, format="%d")
+        modal = st.number_input("Total modal / equity (Rp)", 500_000, 10_000_000_000,
+                                5_000_000, 100_000, format="%d")
+        kas = st.number_input("Kas tersedia sekarang (Rp)", 0, 10_000_000_000,
+                              2_000_000, 100_000, format="%d")
+        cadangan = st.slider("Kas cadangan minimal (% modal)", 0, 50, 30, 5)
         risiko_pct = st.slider("Maks rugi per transaksi (% modal)", 0.5, 3.0, 1.0, 0.5)
+        dana = max(0, kas - modal * cadangan / 100)
+        st.caption(f"Dana yang boleh dipakai beli: Rp{dana:,.0f}")
     st.caption("Bukan ajakan jual/beli. Selalu cek ulang sebelum transaksi.")
 
 if not kode_list:
@@ -117,7 +122,7 @@ if not kode_list:
 
 # ================= MODE INTRADAY (SahamAI) =================
 if mode_analisa.startswith("Intraday"):
-    from intraday import ambil, analisis, kondisi_ihsg
+    from intraday import ambil, analisis, auto_order, info_ihsg, kondisi_ihsg
 
     @st.cache_data(ttl=300)          # intraday: perbarui tiap 5 menit
     def muat_intraday(kode):
@@ -125,29 +130,34 @@ if mode_analisa.startswith("Intraday"):
 
     @st.cache_data(ttl=300)
     def muat_ihsg():
-        return kondisi_ihsg()
+        return info_ihsg()
 
+    ihsg = None
     try:
-        teks, bahaya = muat_ihsg()
-        (st.error if bahaya else st.info)(
+        ihsg = muat_ihsg()
+        teks, bahaya = kondisi_ihsg(ihsg)
+        (st.error if bahaya or ihsg["bawah_ema20"] else st.info)(
             teks + (" — IHSG turun >1%, kurangi ukuran posisi." if bahaya else ""))
     except Exception as e:
         st.warning(f"IHSG gagal diambil: {e}")
+
+    if dana <= 0:
+        st.warning("Kas di bawah batas cadangan — tidak ada saran beli baru (Lot = 0).")
 
     hasil_i = []
     bar = st.progress(0.0, text="Mengambil data intraday...")
     for n, kode in enumerate(kode_list, 1):
         try:
             d, i = muat_intraday(kode)
-            hasil_i.append(analisis(kode, d, i, modal, risiko_pct))
+            hasil_i.append(analisis(kode, d, i, modal, risiko_pct, ihsg=ihsg, dana=dana))
         except Exception as e:
             hasil_i.append({"Kode": kode, "Status": f"ERROR: {e}"})
         bar.progress(n / len(kode_list), text=f"{kode} ({n}/{len(kode_list)})")
     bar.empty()
 
     tb = pd.DataFrame(hasil_i)
-    urut = {"BELI": 0, "PANTAU": 1, "HINDARI": 2}
-    tb["_u"] = tb["Status"].map(urut).fillna(3)
+    urut = {"BELI": 0, "TUNGGU": 1, "PANTAU": 2, "HINDARI": 3}
+    tb["_u"] = tb["Status"].map(urut).fillna(4)
     tb = tb.sort_values(["_u", "Skor"], ascending=[True, False]).drop(columns="_u")
     if hanya_beli:
         tb = tb[tb["Status"] == "BELI"]
@@ -159,15 +169,26 @@ if mode_analisa.startswith("Intraday"):
         st.info("Tidak ada sinyal BELI saat ini.")
         st.stop()
     warna_i = {"BELI": "background-color:#1b5e20;color:white",
+               "TUNGGU": "background-color:#1565c0;color:white",
                "PANTAU": "background-color:#f9a825;color:black",
                "HINDARI": "background-color:#b71c1c;color:white"}
-    kolom = [c for c in tb.columns if c != "Alasan"]
+    kolom = [c for c in tb.columns if c not in ("Alasan", "_entry")]
+    fmt = {"Chg%": "{:+.2f}%", "vs IHSG": "{:+.2f}%", "RSI_i": "{:.1f}",
+           "RSI_d": "{:.1f}", "RVOL": "{:.2f}x"}
+    fmt = {k: v for k, v in fmt.items() if k in kolom}
     st.dataframe(tb[kolom].style.map(lambda v: warna_i.get(v, ""), subset=["Status"])
-                 .format({"Chg%": "{:+.2f}%", "RSI_i": "{:.1f}", "RSI_d": "{:.1f}",
-                          "RVOL": "{:.2f}x"}, na_rep="-"),
+                 .format(fmt, na_rep="-"),
                  hide_index=True, use_container_width=True)
-    st.caption("BELI = skor ≥5 • PANTAU = 3–4 • Entry = rentang antri beli • "
-               "Lot = jumlah lot sesuai modal & batas rugi")
+    st.caption("BELI = skor ≥5 (≥6 saat IHSG di bawah EMA20) + lolos semua filter • "
+               "TUNGGU = skor cukup tapi belum waktunya (09:30 / terlalu jauh dari VWAP / "
+               "baru 1 candle) • PANTAU = skor 3–4, kalah dari IHSG, atau resisten terlalu "
+               "dekat • vs IHSG = selisih % saham dengan IHSG hari ini")
+
+    beli = tb[tb["Status"] == "BELI"]
+    if not beli.empty:
+        st.subheader("📋 Auto Order siap pasang")
+        st.caption("Pasang SL dalam 1 menit setelah order beli terisi.")
+        st.code("\n\n".join(auto_order(x) for _, x in beli.iterrows()), language=None)
     with st.expander("Alasan tiap saham"):
         for _, x in tb.iterrows():
             st.markdown(f"- **{x['Kode']}** [{x['Status']}]: {x.get('Alasan', '') or '-'}")
