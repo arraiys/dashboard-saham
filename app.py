@@ -48,6 +48,24 @@ def daftar_aktif():
     return (berlaku[-1] if berlaku else None), menunggu
 
 
+def qp_int(nama, default, lo, hi):
+    """Ambil angka tersimpan di alamat halaman (agar tidak perlu ketik ulang)."""
+    try:
+        v = int(float(st.query_params.get(nama, default)))
+    except Exception:
+        v = int(default)
+    return max(lo, min(hi, v))
+
+
+def qp_set(**nilai):
+    try:
+        for k, v in nilai.items():
+            if st.query_params.get(k) != str(v):
+                st.query_params[k] = str(v)
+    except Exception:
+        pass
+
+
 # ---------- Sidebar ----------
 with st.sidebar:
     st.header("Daftar Syariah")
@@ -106,14 +124,39 @@ with st.sidebar:
         rr1 = st.slider("Take Profit 1 (x risiko)", 1.0, 3.0, 1.5, 0.5)
         rr2 = st.slider("Take Profit 2 (x risiko)", 2.0, 5.0, 3.0, 0.5)
     else:
-        modal = st.number_input("Total modal / equity (Rp)", 500_000, 10_000_000_000,
-                                5_000_000, 100_000, format="%d")
-        kas = st.number_input("Kas tersedia sekarang (Rp)", 0, 10_000_000_000,
-                              2_000_000, 100_000, format="%d")
-        cadangan = st.slider("Kas cadangan minimal (% modal)", 0, 50, 30, 5)
         risiko_pct = st.slider("Maks rugi per transaksi (% modal)", 0.5, 3.0, 1.0, 0.5)
-        dana = max(0, kas - modal * cadangan / 100)
-        st.caption(f"Dana yang boleh dipakai beli: Rp{dana:,.0f}")
+
+    st.header("💰 Manajemen Modal")
+    BATAS = 10_000_000_000
+    modal = st.number_input("Total modal / equity (Rp)", 500_000, BATAS,
+                            qp_int("modal", 5_000_000, 500_000, BATAS), 100_000, format="%d")
+    kas = st.number_input("Kas tersedia sekarang (Rp)", 0, BATAS,
+                          qp_int("kas", 1_500_000, 0, BATAS), 100_000, format="%d")
+    cadangan = st.slider("Kas cadangan minimal (% modal)", 0, 50, qp_int("cad", 15, 0, 50), 5)
+    maks_saham = st.slider("Maksimal per saham (% modal)", 10, 100,
+                           qp_int("maks", 40, 10, 100), 5)
+    maks_posisi = int(st.number_input("Maksimal jumlah posisi", 1, 10,
+                                      qp_int("npos", 3, 1, 10), 1))
+    with st.expander("🛑 Rem darurat"):
+        puncak = st.number_input("Modal tertinggi yang pernah dicapai (Rp)", 0, BATAS,
+                                 qp_int("puncak", modal, 0, BATAS), 100_000, format="%d")
+        sl_beruntun = int(st.number_input("Kena SL berturut-turut (terakhir)", 0, 20,
+                                          qp_int("sl", 0, 0, 20), 1))
+        st.caption("Aktif bila kena SL 3x berturut-turut atau modal turun ≥10% dari "
+                   "puncak → kas cadangan otomatis minimal 30%.")
+    puncak = max(puncak, modal)
+    turun = (1 - modal / puncak) * 100 if puncak else 0
+    rem_aktif = sl_beruntun >= 3 or turun >= 10
+    cadangan_efektif = max(cadangan, 30) if rem_aktif else cadangan
+    if rem_aktif:
+        st.error(f"🛑 Rem darurat AKTIF (SL beruntun {sl_beruntun}x, modal turun "
+                 f"{turun:.1f}% dari puncak) — kas cadangan dinaikkan ke "
+                 f"{cadangan_efektif}%. Kurangi frekuensi, evaluasi dulu.")
+    dana = max(0, kas - modal * cadangan_efektif / 100)
+    st.caption(f"Dana yang boleh dipakai beli: Rp{dana:,.0f} • maks per saham "
+               f"Rp{modal * maks_saham / 100:,.0f} • maks {maks_posisi} posisi")
+    qp_set(modal=int(modal), kas=int(kas), cad=cadangan, maks=maks_saham,
+           npos=maks_posisi, puncak=int(puncak), sl=sl_beruntun)
     st.header("💼 Posisi Saya")
     try:
         awal_pos = st.query_params.get("posisi", "").replace("|", "\n")
@@ -149,6 +192,11 @@ def muat_ihsg():
 
 # ================= POSISI SAYA (tampil di kedua mode) =================
 posisi_list, posisi_salah = parse_posisi(teks_pos)
+nilai_pegang = {}
+for _k, _l, _h in posisi_list:
+    nilai_pegang[_k] = nilai_pegang.get(_k, 0) + _l * _h * 100
+jumlah_posisi = len(nilai_pegang)
+posisi_penuh = jumlah_posisi >= maks_posisi
 if posisi_salah:
     st.sidebar.error("Format tidak terbaca: " + " | ".join(posisi_salah))
 if not posisi_list:
@@ -168,6 +216,12 @@ if posisi_list:
         except Exception as e:
             hasil_p.append({"Kode": kode, "Saran": f"ERROR: {e}"})
     tp = pd.DataFrame(hasil_p)
+    if "Harga" in tp:
+        porsi = (tp["Harga"] * tp["Lot"] * 100 / modal * 100).round(1)
+        tp.insert(list(tp.columns).index("U/R %") + 1, "Porsi %", porsi)
+        lebih = tp["Porsi %"] > maks_saham
+        tp.loc[lebih, "Catatan"] = tp.loc[lebih, "Catatan"].fillna("").map(
+            lambda c: (c + ", " if c else "") + f"⚠️ porsi > {maks_saham}% modal")
     warna_p = {"JUAL": "background-color:#b71c1c;color:white",
                "WASPADA": "background-color:#f9a825;color:black",
                "JUAL SEBAGIAN": "background-color:#1b5e20;color:white",
@@ -176,7 +230,7 @@ if posisi_list:
                "TAHAN": "background-color:#424242;color:white"}
     kol_p = [c for c in tp.columns if not c.startswith("_")]
     fmt_p = {k: v for k, v in {"Chg%": "{:+.2f}%", "U/R (Rp)": "{:+,.0f}", "U/R %": "{:+.2f}%",
-                               "Harga beli": "{:,.2f}"}.items() if k in kol_p}
+                               "Harga beli": "{:,.2f}", "Porsi %": "{:.1f}%"}.items() if k in kol_p}
     st.dataframe(tp[kol_p].style.map(lambda v: warna_p.get(v, ""), subset=["Saran"])
                  .format(fmt_p, na_rep="-"), hide_index=True, use_container_width=True)
     if "U/R (Rp)" in tp:
@@ -184,6 +238,9 @@ if posisi_list:
                    "SL awal = harga beli − 1x ATR harian • TP1/TP2 = 1,5x/2,5x risiko • "
                    "SL dinaikkan otomatis saat untung ≥ 1x ATR • BEP = harga jual minimal "
                    "agar tidak rugi setelah biaya")
+    if "Porsi %" in tp:
+        st.caption(f"Total terpakai di saham: {tp['Porsi %'].sum():.1f}% modal • "
+                   f"{jumlah_posisi}/{maks_posisi} posisi")
     st.code("\n\n".join(auto_order_posisi(x) for _, x in tp.iterrows()), language=None)
     st.divider()
 
@@ -202,7 +259,10 @@ if mode_analisa.startswith("Intraday"):
     except Exception as e:
         st.warning(f"IHSG gagal diambil: {e}")
 
-    if dana <= 0:
+    if posisi_penuh:
+        st.warning(f"Sudah {jumlah_posisi} posisi (maksimal {maks_posisi}) — "
+                   "tidak ada saran beli baru (Lot = 0).")
+    elif dana <= 0:
         st.warning("Kas di bawah batas cadangan — tidak ada saran beli baru (Lot = 0).")
 
     hasil_i = []
@@ -210,7 +270,9 @@ if mode_analisa.startswith("Intraday"):
     for n, kode in enumerate(kode_list, 1):
         try:
             d, i = muat_intraday(kode)
-            hasil_i.append(analisis(kode, d, i, modal, risiko_pct, ihsg=ihsg, dana=dana))
+            sisa_jatah = modal * maks_saham / 100 - nilai_pegang.get(kode, 0)
+            dana_kode = 0 if posisi_penuh else max(0, min(dana, sisa_jatah))
+            hasil_i.append(analisis(kode, d, i, modal, risiko_pct, ihsg=ihsg, dana=dana_kode))
         except Exception as e:
             hasil_i.append({"Kode": kode, "Status": f"ERROR: {e}"})
         bar.progress(n / len(kode_list), text=f"{kode} ({n}/{len(kode_list)})")
