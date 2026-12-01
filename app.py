@@ -281,7 +281,7 @@ if mode_analisa.startswith("Intraday"):
                  hide_index=True, use_container_width=True)
     st.caption("BELI = skor ≥5 (≥6 saat IHSG di bawah EMA20) + lolos semua filter • "
                "TUNGGU = skor cukup tapi belum waktunya (09:30 / terlalu jauh dari VWAP / "
-               "baru 1 candle) • PANTAU = skor 3–4, kalah dari IHSG, atau resisten terlalu "
+               "baru 1 candle) • PANTAU = skor 3–4, di bawah VWAP, kalah dari IHSG, atau resisten terlalu "
                "dekat • vs IHSG = selisih % saham dengan IHSG hari ini")
 
     beli = tb[tb["Status"] == "BELI"]

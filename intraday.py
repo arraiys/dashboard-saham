@@ -9,6 +9,7 @@ Versi 2 (tahap 1 penajaman):
 - Ruang naik: resisten 20 hari minimal 2x risiko dari harga sekarang
 - Kondisi pasar: IHSG di bawah EMA20 -> syarat skor lebih ketat & lot dipotong separuh
 - Hindari 30 menit pertama sesi pagi
+- BELI wajib harga di atas VWAP hari ini
 - Lot dihitung dari kas yang benar-benar boleh dipakai
 - Penanda saham tambang (risiko kebijakan)
 """
@@ -175,6 +176,8 @@ def analisis(kode, d, i, modal=10_000_000, risiko_pct=1.0, interval="15m",
         # Saring satu per satu; alasan pertama yang gagal menentukan status
         if m["waktu"].time() < JAM_MULAI:
             status, info = "TUNGGU", "tunggu 09:30"
+        elif harga <= vwap:
+            status, info = "PANTAU", f"di bawah VWAP {vwap:,.0f}"
         elif terlalu_jauh or m["rsi_i"] > MAKS_RSI_ENTRY:
             status, info = "TUNGGU", f"jangan kejar, antre {entry_bawah}-{entry_atas}"
         elif rs is not None and rs < 0:
