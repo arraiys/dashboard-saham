@@ -10,6 +10,7 @@ from plotly.subplots import make_subplots
 from pathlib import Path
 
 from sinyal import ambil_banyak, analisa, baca_daftar_syariah
+from trend import RS_MIN, rs_rank, skor_tt, trend_template
 
 st.set_page_config(page_title="Dashboard Sinyal Saham Syariah", page_icon="📈", layout="wide")
 st.title("📈 Dashboard Sinyal Saham Syariah")
@@ -137,6 +138,15 @@ with st.sidebar:
         atr_sl = st.slider("Jarak Stop Loss (x ATR)", 1.0, 3.0, 1.5, 0.1)
         rr1 = st.slider("Take Profit 1 (x risiko)", 1.0, 3.0, 1.5, 0.5)
         rr2 = st.slider("Take Profit 2 (x risiko)", 2.0, 5.0, 3.0, 0.5)
+        tt_pilihan = st.selectbox(
+            "Filter Trend Template (Minervini)",
+            ["Minimal 7 dari 8", "Wajib 8 dari 8", "Minimal 6 dari 8", "Mati"],
+            help="BELI hanya untuk saham yang trennya sudah kuat (MA50/150/200, "
+                 "posisi vs puncak & dasar 52 minggu, kekuatan relatif).")
+        tt_min = {"Minimal 7 dari 8": 7, "Wajib 8 dari 8": 8,
+                  "Minimal 6 dari 8": 6, "Mati": 0}[tt_pilihan]
+        if tt_min and periode == "6mo":
+            st.caption("Trend Template butuh ≥1 tahun data → periode otomatis 1y.")
     else:
         risiko_pct = st.slider("Maks rugi per transaksi (% modal)", 0.5, 3.0, 1.0, 0.5)
 
@@ -304,7 +314,9 @@ def muat_semua(kode_tuple, periode):
 hasil = {}
 baris = []
 with st.spinner(f"Mengambil data {len(kode_list)} saham..."):
-    semua = muat_semua(tuple(kode_list), periode)
+    periode_muat = "1y" if (tt_min and periode == "6mo") else periode
+    semua = muat_semua(tuple(kode_list), periode_muat)
+    tt_semua = {}
     for kode in kode_list:
         try:
             if kode not in semua:
@@ -315,19 +327,46 @@ with st.spinner(f"Mengambil data {len(kode_list)} saham..."):
             if r["sinyal"] == "DATA KURANG":
                 continue
             hasil[kode] = r
-            baris.append({
-                "Kode": kode, "Harga": int(r["harga"]), "Sinyal": r["sinyal"],
-                "Skor": r["skor"], "RSI": r["RSI"], "Vol x": r["VolRasio"],
-                "Stop Loss": int(r["stop_loss"]), "TP1": int(r["tp1"]),
-                "TP2": int(r["tp2"]), "Risiko %": r["risiko_%"],
-            })
+            tt_semua[kode] = trend_template(df)
         except Exception as e:
             st.warning(f"{kode}: gagal ambil data ({e})")
+
+# ---------- Trend Template + kekuatan relatif (lintas saham) ----------
+from intraday import TAMBANG  # noqa: E402
+rs_semua = rs_rank({k: t["ret_w"] for k, t in tt_semua.items()})
+for kode, r in hasil.items():
+    tt = tt_semua[kode]
+    rs = rs_semua.get(kode)
+    nilai_tt = skor_tt(tt, rs)
+    r["tt"], r["rs"], r["tt_skor"] = tt, rs, nilai_tt
+    catatan = []
+    if tt_min and r["sinyal"] == "BELI":
+        if not tt["cukup"]:
+            r["sinyal"] = "PANTAU"
+            catatan.append("data < 1 tahun, tren belum bisa dinilai")
+        elif nilai_tt < tt_min:
+            r["sinyal"] = "PANTAU"
+            catatan.append(f"tren belum kuat (Trend Template {nilai_tt}/8)")
+    if kode in TAMBANG:
+        catatan.append("⚠️ tambang")
+    if catatan and "tren" in catatan[0]:
+        r["alasan"] = r["alasan"] + [f"Diturunkan ke PANTAU: {catatan[0]}"]
+    baris.append({
+        "Kode": kode, "Harga": int(r["harga"]), "Sinyal": r["sinyal"],
+        "Skor": r["skor"], "TT": f"{nilai_tt}/8" if tt["cukup"] else "-",
+        "RS": rs, "RSI": r["RSI"], "Vol x": r["VolRasio"],
+        "Stop Loss": int(r["stop_loss"]), "TP1": int(r["tp1"]),
+        "TP2": int(r["tp2"]), "Risiko %": r["risiko_%"],
+        "Catatan": ", ".join(catatan), "_tt": nilai_tt,
+    })
 
 if not baris:
     st.stop()
 
-tabel = pd.DataFrame(baris).sort_values("Skor", ascending=False)
+tabel = pd.DataFrame(baris)
+tabel["_u"] = tabel["Sinyal"].map({"BELI": 0, "PANTAU": 1}).fillna(2)
+tabel = tabel.sort_values(["_u", "_tt", "Skor"], ascending=[True, False, False])
+tabel = tabel.drop(columns=["_u", "_tt"])
 if hanya_beli:
     tabel = tabel[tabel["Sinyal"] == "BELI"]
     if tabel.empty:
@@ -360,10 +399,14 @@ gaya = (tabel.style.map(warna, subset=["Sinyal"])
         .map(warna_vol, subset=["Vol x"])
         .format({"Harga": "{:,.0f}", "Stop Loss": "{:,.0f}", "TP1": "{:,.0f}",
                  "TP2": "{:,.0f}", "RSI": "{:.1f}", "Vol x": "{:.2f}x",
-                 "Risiko %": "{:.1f}%"}))
+                 "Risiko %": "{:.1f}%", "RS": "{:.0f}"}, na_rep="-"))
 st.dataframe(gaya, hide_index=True, use_container_width=True)
-st.caption("BELI = skor ≥3 + volume ≥ rata-rata • PANTAU = teknikal bagus tapi "
-           "volume masih sepi • Risiko % = jarak entry ke Stop Loss")
+st.caption("BELI = skor ≥3 + volume ≥ rata-rata"
+           + (f" + Trend Template ≥{tt_min}/8" if tt_min else "")
+           + " • PANTAU = teknikal bagus tapi volume sepi / tren belum kuat • "
+           "TT = syarat Trend Template yang lolos • RS = kekuatan relatif 1–99 "
+           f"dibanding saham lain di daftar (≥{RS_MIN} = kuat) • "
+           "Risiko % = jarak entry ke Stop Loss")
 
 # ---------- Detail per saham ----------
 st.subheader("Detail")
@@ -378,6 +421,13 @@ c3.metric("Stop Loss", f"{r['stop_loss']:,.0f}", f"-{r['risiko_%']}%")
 c4.metric("TP1 / TP2", f"{r['tp1']:,.0f} / {r['tp2']:,.0f}")
 
 st.markdown("**Alasan:**\n" + "\n".join(f"- {x}" for x in r["alasan"]))
+if r["tt"]["cukup"]:
+    cek = [f"- {'✅' if ok else '❌'} {nama}" for nama, ok in r["tt"]["detail"]]
+    cek.append(f"- {'✅' if (r['rs'] or 0) >= RS_MIN else '❌'} Kekuatan relatif "
+               f"RS {r['rs'] if r['rs'] is not None else '-'} (≥{RS_MIN})")
+    st.markdown(f"**Trend Template: {r['tt_skor']}/8**\n" + "\n".join(cek))
+else:
+    st.markdown("**Trend Template:** data kurang dari 1 tahun")
 
 fig = make_subplots(rows=3, cols=1, shared_xaxes=True,
                     row_heights=[0.6, 0.2, 0.2], vertical_spacing=0.03)
@@ -390,6 +440,11 @@ for lvl, nama, w in [(r["stop_loss"], "SL", "red"), (r["tp1"], "TP1", "green"),
                      (r["tp2"], "TP2", "darkgreen")]:
     fig.add_hline(y=lvl, line_dash="dash", line_color=w,
                   annotation_text=f"{nama} {lvl:,.0f}", row=1, col=1)
+if r["tt"]["cukup"]:
+    for nama_ma, w in [("ma50", "#4caf50"), ("ma150", "#795548"), ("ma200", "#e91e63")]:
+        seri = r["tt"][nama_ma].reindex(df.index)
+        fig.add_trace(go.Scatter(x=df.index, y=seri, name=nama_ma.upper(),
+                                 line=dict(color=w, width=1, dash="dot")), 1, 1)
 fig.add_trace(go.Bar(x=df.index, y=df["Volume"], name="Volume",
                      marker_color="#90a4ae"), 2, 1)
 fig.add_trace(go.Scatter(x=df.index, y=df["VolMA20"], name="Vol MA20",
