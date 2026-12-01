@@ -352,6 +352,10 @@ for kode, r in hasil.items():
         elif nilai_tt < tt_min:
             r["sinyal"] = "PANTAU"
             catatan.append(f"tren belum kuat (Trend Template {nilai_tt}/8)")
+    if r["sinyal"] == "PANTAU" and r["VolRasio"] < 1:
+        catatan.append(f"volume sepi ({r['VolRasio']:.2f}x), tunggu ≥1x rata-rata")
+        if r["risiko_%"] > maks_sl:
+            catatan.append(f"SL juga terlalu lebar ({r['risiko_%']:.0f}% > {maks_sl}%)")
     if r["sinyal"] == "BELI" and r["risiko_%"] > maks_sl:
         r["sinyal"] = "PANTAU"
         catatan.append(f"SL terlalu lebar ({r['risiko_%']:.0f}% > {maks_sl}%), terlalu volatil")
