@@ -1,0 +1,35 @@
+# Daftar saham syariah yang dipakai dashboard (satu kode per baris)
+# Konstituen JII periode 1 Desember 2026 - 31 Mei 2027
+# Perubahan vs periode Juni 2026: masuk AMMN, INCO, TINS; keluar BRIS, MEDC, RATU
+# (BRIS tetap efek syariah, hanya keluar dari perhitungan indeks JII)
+# Acuan status syariah: DES OJK KEP-31/PM.01/2026 (639 saham), berlaku 1 Des 2026
+AADI
+ADMR
+ADRO
+AMMN
+ANTM
+ARCI
+BKSL
+BRMS
+BUMI
+CPIN
+DEWA
+ENRG
+EXCL
+ICBP
+INCO
+INDF
+INKP
+JPFA
+KLBF
+MBMA
+MDKA
+PGAS
+PTBA
+RAJA
+TINS
+TLKM
+TPIA
+UNTR
+UNVR
+WIFI
