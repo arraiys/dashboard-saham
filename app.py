@@ -35,10 +35,10 @@ def periode_berikut(tgl: dt.date) -> dt.date:
     return dt.date(tgl.year + 1, 6, 1)
 
 
-def daftar_aktif():
+def daftar_aktif(folder=None):
     """Pilih file dengan tanggal efektif terbaru yang sudah berlaku hari ini."""
     berkas = []
-    for f in FOLDER.glob("*.txt"):
+    for f in (folder or FOLDER).glob("*.txt"):
         try:
             berkas.append((dt.date.fromisoformat(f.stem), f))
         except ValueError:
@@ -103,16 +103,30 @@ with st.sidebar:
     for tgl, _ in menunggu:
         st.info(f"Daftar baru siap, otomatis aktif {tgl:%d-%m-%Y}")
 
+    # Daftar Efek Syariah lengkap (OJK) untuk cek status syariah & pilihan "DES likuid"
+    des_aktif, _ = daftar_aktif(FOLDER / "des")
+    SYARIAH_DES = baca_daftar_syariah(des_aktif[1]) if des_aktif else list(SYARIAH)
+    if des_aktif:
+        st.caption(f"DES OJK: {len(SYARIAH_DES)} saham • berlaku sejak {des_aktif[0]:%d-%m-%Y}")
+    SYARIAH_CEK = sorted(set(SYARIAH_DES) | set(SYARIAH))
+
     st.header("Pengaturan")
     mode = st.radio("Saham yang ditampilkan",
-                    ["Semua saham syariah", "Pilih sendiri"])
+                    [f"JII ({len(SYARIAH)} saham)", "DES likuid (nilai transaksi terbesar)",
+                     "Pilih sendiri"])
     if mode == "Pilih sendiri":
         daftar = st.text_area("Kode saham (pisah koma)", "ANTM, BUMI, BRIS, TLKM")
         diketik = [k.strip().upper() for k in daftar.split(",") if k.strip()]
-        ditolak = [k for k in diketik if k not in SYARIAH]
+        ditolak = [k for k in diketik if k not in SYARIAH_CEK]
         if ditolak:
-            st.error("Bukan syariah / tidak ada di daftar: " + ", ".join(ditolak))
-        kode_list = [k for k in diketik if k in SYARIAH]
+            st.error("Bukan syariah / tidak ada di DES: " + ", ".join(ditolak))
+        kode_list = [k for k in diketik if k in SYARIAH_CEK]
+    elif mode.startswith("DES"):
+        jumlah_likuid = st.slider("Jumlah saham teratas", 20, 150, 60, 10)
+        harga_min = st.number_input("Harga minimal (hindari saham gocap)", 50, 5000, 100, 50)
+        st.caption("Peringkat dari rata-rata nilai transaksi 20 hari, dihitung ulang tiap 12 jam. "
+                   "Mode Intraday: makin banyak saham makin lama dimuat (saran ≤ 40).")
+        kode_list = None          # diisi setelah data likuiditas dimuat
     else:
         kode_list = SYARIAH
     hanya_beli = st.checkbox("Tampilkan hanya sinyal BELI", value=False)
@@ -190,6 +204,34 @@ def muat_ihsg():
     return info_ihsg()
 
 
+@st.cache_data(ttl=12 * 3600, show_spinner=False)
+def peringkat_likuid(kode_tuple):
+    """Rata-rata nilai transaksi 20 hari & harga terakhir semua saham DES."""
+    data = ambil_banyak(list(kode_tuple), "2mo")
+    hasil = {}
+    for k, df in data.items():
+        df = df.tail(20)
+        if len(df) >= 10:
+            hasil[k] = (float((df["Close"] * df["Volume"]).mean()), float(df["Close"].iloc[-1]))
+    return hasil
+
+
+if kode_list is None:
+    with st.spinner(f"Menyaring {len(SYARIAH_DES)} saham DES berdasarkan likuiditas "
+                    "(pertama kali bisa 1–2 menit)..."):
+        try:
+            nilai = peringkat_likuid(tuple(SYARIAH_DES))
+        except Exception as e:
+            nilai = {}
+            st.warning(f"Data likuiditas gagal dimuat ({e}). Sementara memakai JII.")
+    lolos = sorted([k for k, (v, h) in nilai.items() if h >= harga_min],
+                   key=lambda k: -nilai[k][0])
+    kode_list = lolos[:jumlah_likuid] if lolos else list(SYARIAH)
+    if lolos:
+        st.caption(f"DES likuid: {len(kode_list)} saham teratas dari {len(nilai)} saham "
+                   f"ber-data • terkecil Rp{nilai[kode_list[-1]][0] / 1e9:,.1f} M/hari")
+
+
 # ================= POSISI SAYA (tampil di kedua mode) =================
 posisi_list, posisi_salah = parse_posisi(teks_pos)
 nilai_pegang = {}
@@ -212,7 +254,7 @@ if posisi_list:
     for kode, lot, hb in posisi_list:
         try:
             d, i = muat_intraday(kode)
-            hasil_p.append(analisa_posisi(kode, lot, hb, d, i, ihsg_pos, SYARIAH))
+            hasil_p.append(analisa_posisi(kode, lot, hb, d, i, ihsg_pos, SYARIAH_CEK))
         except Exception as e:
             hasil_p.append({"Kode": kode, "Saran": f"ERROR: {e}"})
     tp = pd.DataFrame(hasil_p)
