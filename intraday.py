@@ -194,6 +194,12 @@ def analisis(kode, d, i, modal=10_000_000, risiko_pct=1.0, interval="15m",
         status = "PANTAU"
     else:
         status = "HINDARI"
+    # Sinyal intraday hanya berlaku saat pasar buka dan data segar
+    terakhir = i.index[-1].tz_convert(WIB)
+    telat = (pd.Timestamp.now(tz=WIB) - terakhir).total_seconds() / 60
+    if telat > maks_delay and status in ("BELI", "TUNGGU"):
+        status = "CEK BESOK"
+        catatan.insert(0, "pasar tutup/data lama, cek ulang 09:30")
     if pasar_lemah and m["skor"] >= 5 and m["skor"] < batas_beli:
         catatan.append("IHSG lemah, butuh skor 6")
     if kode in TAMBANG:
@@ -206,9 +212,6 @@ def analisis(kode, d, i, modal=10_000_000, risiko_pct=1.0, interval="15m",
     lot = max(0, min(lot_risiko, lot_dana))
     if pasar_lemah:
         lot //= 2
-
-    terakhir = i.index[-1].tz_convert(WIB)
-    telat = (pd.Timestamp.now(tz=WIB) - terakhir).total_seconds() / 60
 
     return {
         "Kode": kode, "Status": status, "Skor": m["skor"],
