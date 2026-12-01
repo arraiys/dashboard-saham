@@ -151,6 +151,8 @@ with st.sidebar:
                            qp_int("maks", 40, 10, 100), 5)
     maks_posisi = int(st.number_input("Maksimal jumlah posisi", 1, 10,
                                       qp_int("npos", 3, 1, 10), 1))
+    jumlah_posisi = int(st.number_input("Saham yang sedang dipegang (jumlah)", 0, 20,
+                                        qp_int("pegang", 0, 0, 20), 1))
     with st.expander("🛑 Rem darurat"):
         puncak = st.number_input("Modal tertinggi yang pernah dicapai (Rp)", 0, BATAS,
                                  qp_int("puncak", modal, 0, BATAS), 100_000, format="%d")
@@ -170,28 +172,11 @@ with st.sidebar:
     st.caption(f"Dana yang boleh dipakai beli: Rp{dana:,.0f} • maks per saham "
                f"Rp{modal * maks_saham / 100:,.0f} • maks {maks_posisi} posisi")
     qp_set(modal=int(modal), kas=int(kas), cad=cadangan, maks=maks_saham,
-           npos=maks_posisi, puncak=int(puncak), sl=sl_beruntun)
-    st.header("💼 Posisi Saya")
-    try:
-        awal_pos = st.query_params.get("posisi", "").replace("|", "\n")
-    except Exception:
-        awal_pos = ""
-    teks_pos = st.text_area("Saham yang sedang dipegang — satu per baris: KODE, lot, harga beli",
-                            awal_pos, placeholder="contoh (hapus & ketik posisi Anda):\nPGAS, 13, 1542\nADRO, 6, 2404",
-                            height=110)
-    st.caption("Setelah mengetik: ketuk di luar kotak (HP) atau tekan Ctrl+Enter (laptop).")
-    simpan_pos = "|".join(b.strip() for b in teks_pos.splitlines() if b.strip())
-    try:
-        if simpan_pos != st.query_params.get("posisi", ""):
-            st.query_params["posisi"] = simpan_pos
-    except Exception:
-        pass
-    st.caption("Harga beli = Avg Price di portofolio Stockbit. Posisi tersimpan di "
-               "alamat halaman — simpan/bookmark halamannya agar tidak perlu ketik ulang.")
+           npos=maks_posisi, puncak=int(puncak), sl=sl_beruntun,
+           pegang=jumlah_posisi)
     st.caption("Bukan ajakan jual/beli. Selalu cek ulang sebelum transaksi.")
 
 from intraday import ambil, analisis, auto_order, info_ihsg, kondisi_ihsg  # noqa: E402
-from posisi import analisa_posisi, auto_order_posisi, parse_posisi  # noqa: E402
 
 
 @st.cache_data(ttl=300)          # intraday: perbarui tiap 5 menit
@@ -232,59 +217,9 @@ if kode_list is None:
                    f"ber-data • terkecil Rp{nilai[kode_list[-1]][0] / 1e9:,.1f} M/hari")
 
 
-# ================= POSISI SAYA (tampil di kedua mode) =================
-posisi_list, posisi_salah = parse_posisi(teks_pos)
-nilai_pegang = {}
-for _k, _l, _h in posisi_list:
-    nilai_pegang[_k] = nilai_pegang.get(_k, 0) + _l * _h * 100
-jumlah_posisi = len(nilai_pegang)
+nilai_pegang = {}                 # Posisi Saya dinonaktifkan (lihat posisi.py)
 posisi_penuh = jumlah_posisi >= maks_posisi
-if posisi_salah:
-    st.sidebar.error("Format tidak terbaca: " + " | ".join(posisi_salah))
-if not posisi_list:
-    st.info("💼 Punya saham yang sedang dipegang? Ketik di sidebar bagian **Posisi Saya** "
-            "(KODE, lot, harga beli) untuk mendapat saran TAHAN / JUAL / NAIKKAN SL.")
-if posisi_list:
-    st.subheader("💼 Posisi Saya")
-    try:
-        ihsg_pos = muat_ihsg()
-    except Exception:
-        ihsg_pos = None
-    hasil_p = []
-    for kode, lot, hb in posisi_list:
-        try:
-            d, i = muat_intraday(kode)
-            hasil_p.append(analisa_posisi(kode, lot, hb, d, i, ihsg_pos, SYARIAH_CEK))
-        except Exception as e:
-            hasil_p.append({"Kode": kode, "Saran": f"ERROR: {e}"})
-    tp = pd.DataFrame(hasil_p)
-    if "Harga" in tp:
-        porsi = (tp["Harga"] * tp["Lot"] * 100 / modal * 100).round(1)
-        tp.insert(list(tp.columns).index("U/R %") + 1, "Porsi %", porsi)
-        lebih = tp["Porsi %"] > maks_saham
-        tp.loc[lebih, "Catatan"] = tp.loc[lebih, "Catatan"].fillna("").map(
-            lambda c: (c + ", " if c else "") + f"⚠️ porsi > {maks_saham}% modal")
-    warna_p = {"JUAL": "background-color:#b71c1c;color:white",
-               "WASPADA": "background-color:#f9a825;color:black",
-               "JUAL SEBAGIAN": "background-color:#1b5e20;color:white",
-               "AMBIL UNTUNG": "background-color:#1b5e20;color:white",
-               "NAIKKAN SL": "background-color:#1565c0;color:white",
-               "TAHAN": "background-color:#424242;color:white"}
-    kol_p = [c for c in tp.columns if not c.startswith("_")]
-    fmt_p = {k: v for k, v in {"Chg%": "{:+.2f}%", "U/R (Rp)": "{:+,.0f}", "U/R %": "{:+.2f}%",
-                               "Harga beli": "{:,.2f}", "Porsi %": "{:.1f}%"}.items() if k in kol_p}
-    st.dataframe(tp[kol_p].style.map(lambda v: warna_p.get(v, ""), subset=["Saran"])
-                 .format(fmt_p, na_rep="-"), hide_index=True, use_container_width=True)
-    if "U/R (Rp)" in tp:
-        st.caption(f"Total untung/rugi (setelah biaya jual): Rp{tp['U/R (Rp)'].sum():+,.0f} • "
-                   "SL awal = harga beli − 1x ATR harian • TP1/TP2 = 1,5x/2,5x risiko • "
-                   "SL dinaikkan otomatis saat untung ≥ 1x ATR • BEP = harga jual minimal "
-                   "agar tidak rugi setelah biaya")
-    if "Porsi %" in tp:
-        st.caption(f"Total terpakai di saham: {tp['Porsi %'].sum():.1f}% modal • "
-                   f"{jumlah_posisi}/{maks_posisi} posisi")
-    st.code("\n\n".join(auto_order_posisi(x) for _, x in tp.iterrows()), language=None)
-    st.divider()
+
 
 if not kode_list:
     st.info("Belum ada saham syariah untuk ditampilkan.")
