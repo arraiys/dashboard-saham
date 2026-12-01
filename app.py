@@ -147,6 +147,11 @@ with st.sidebar:
                   "Minimal 6 dari 8": 6, "Mati": 0}[tt_pilihan]
         if tt_min and periode == "6mo":
             st.caption("Trend Template butuh ≥1 tahun data → periode otomatis 1y.")
+        maks_sl = st.slider(
+            "Maks jarak Stop Loss (%)", 4, 15, qp_int("maks_sl", 8, 4, 15), 1,
+            help="Saham dengan SL lebih jauh dari ini terlalu volatil: BELI "
+                 "diturunkan ke PANTAU agar rugi per transaksi tetap kecil.")
+        qp_set(maks_sl=maks_sl)
     else:
         risiko_pct = st.slider("Maks rugi per transaksi (% modal)", 0.5, 3.0, 1.0, 0.5)
 
@@ -347,10 +352,14 @@ for kode, r in hasil.items():
         elif nilai_tt < tt_min:
             r["sinyal"] = "PANTAU"
             catatan.append(f"tren belum kuat (Trend Template {nilai_tt}/8)")
+    if r["sinyal"] == "BELI" and r["risiko_%"] > maks_sl:
+        r["sinyal"] = "PANTAU"
+        catatan.append(f"SL terlalu lebar ({r['risiko_%']:.0f}% > {maks_sl}%), terlalu volatil")
+    turun = [c for c in catatan if c.startswith(("tren", "data <", "SL terlalu"))]
     if kode in TAMBANG:
         catatan.append("⚠️ tambang")
-    if catatan and "tren" in catatan[0]:
-        r["alasan"] = r["alasan"] + [f"Diturunkan ke PANTAU: {catatan[0]}"]
+    for c in turun:
+        r["alasan"] = r["alasan"] + [f"Diturunkan ke PANTAU: {c}"]
     baris.append({
         "Kode": kode, "Harga": int(r["harga"]), "Sinyal": r["sinyal"],
         "Skor": r["skor"], "TT": f"{nilai_tt}/8" if tt["cukup"] else "-",
@@ -403,7 +412,8 @@ gaya = (tabel.style.map(warna, subset=["Sinyal"])
 st.dataframe(gaya, hide_index=True, use_container_width=True)
 st.caption("BELI = skor ≥3 + volume ≥ rata-rata"
            + (f" + Trend Template ≥{tt_min}/8" if tt_min else "")
-           + " • PANTAU = teknikal bagus tapi volume sepi / tren belum kuat • "
+           + f" + SL ≤{maks_sl}%"
+           + " • PANTAU = teknikal bagus tapi volume sepi / tren belum kuat / terlalu volatil • "
            "TT = syarat Trend Template yang lolos • RS = kekuatan relatif 1–99 "
            f"dibanding saham lain di daftar (≥{RS_MIN} = kuat) • "
            "Risiko % = jarak entry ke Stop Loss")
