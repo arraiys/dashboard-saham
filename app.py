@@ -409,8 +409,17 @@ hari_bursa_terakhir = HARI_INI - dt.timedelta(days=1)       # penutupan kemarin
 while hari_bursa_terakhir.weekday() >= 5:                       # lewati Sabtu/Minggu
     hari_bursa_terakhir -= dt.timedelta(days=1)
 HARI = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
-st.caption(f"Data harga per penutupan {HARI[tgl_data.weekday()]}, {tgl_data:%d-%m-%Y} • "
+from zoneinfo import ZoneInfo  # noqa: E402
+SEKARANG = dt.datetime.now(ZoneInfo("Asia/Jakarta"))
+sesi_jalan = (tgl_data == SEKARANG.date() and SEKARANG.weekday() < 5
+              and dt.time(9, 0) <= SEKARANG.time() < dt.time(16, 15))
+st.caption(f"Data harga {'SEMENTARA (sesi berjalan)' if sesi_jalan else 'per penutupan'} "
+           f"{HARI[tgl_data.weekday()]}, {tgl_data:%d-%m-%Y} • "
            "diperbarui otomatis tiap 10 menit")
+if sesi_jalan:
+    st.warning("Bursa masih buka: candle hari ini belum selesai, jadi volume (Vol x) "
+               "masih separuh hari dan sinyal bisa berubah. Sinyal Harian FINAL "
+               "setelah 16:15 WIB — pakai malam hari untuk pasang order.")
 if tgl_data < hari_bursa_terakhir:
     st.warning("Data belum terbaru (mungkin hari libur bursa atau Yahoo terlambat).")
 gaya = (tabel.style.map(warna, subset=["Sinyal"])
