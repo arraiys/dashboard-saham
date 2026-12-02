@@ -273,7 +273,7 @@ if mode_analisa.startswith("Intraday"):
             if liar > LIAR_BATAS:
                 h["Catatan"] = ", ".join(x for x in [f"⚠️ liar (±{liar:.0f}%/hari)",
                                                      h.get("Catatan", "")] if x)
-                if hindari_liar and h.get("Status") in ("BELI", "TUNGGU", "CEK BESOK"):
+                if hindari_liar and h.get("Status") in ("BELI", "TUNGGU"):
                     h["Status"] = "PANTAU"
             hasil_i.append(h)
         except Exception as e:
@@ -282,7 +282,7 @@ if mode_analisa.startswith("Intraday"):
     bar.empty()
 
     tb = pd.DataFrame(hasil_i)
-    urut = {"BELI": 0, "TUNGGU": 1, "CEK BESOK": 2, "PANTAU": 3, "HINDARI": 4}
+    urut = {"BELI": 0, "TUNGGU": 1, "PANTAU": 2, "HINDARI": 3}
     tb["_u"] = tb["Status"].map(urut).fillna(4)
     tb = tb.sort_values(["_u", "Skor"], ascending=[True, False]).drop(columns="_u")
     if hanya_beli:
@@ -291,16 +291,11 @@ if mode_analisa.startswith("Intraday"):
     st.subheader("Screener Intraday 15 menit — kondisi BELUM PUNYA")
     st.caption("Data dari Yahoo Finance (tertunda ±15 menit) • tanda BASI = data "
                "lebih dari 30 menit • diperbarui tiap 5 menit")
-    if (tb["Status"] == "CEK BESOK").any():
-        st.warning("Pasar sedang tutup / data sudah lama: sinyal intraday TIDAK berlaku "
-                   "untuk order malam ini. Untuk order malam pakai mode Harian; "
-                   "saham berstatus CEK BESOK dicek ulang setelah 09:30.")
     if tb.empty:
         st.info("Tidak ada sinyal BELI saat ini.")
         st.stop()
     warna_i = {"BELI": "background-color:#1b5e20;color:white",
                "TUNGGU": "background-color:#1565c0;color:white",
-               "CEK BESOK": "background-color:#616161;color:white",
                "PANTAU": "background-color:#f9a825;color:black",
                "HINDARI": "background-color:#b71c1c;color:white"}
     kolom = [c for c in tb.columns if c not in ("Alasan", "_entry")]
