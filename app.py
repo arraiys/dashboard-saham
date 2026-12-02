@@ -8,6 +8,14 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from pathlib import Path
+import importlib
+import sys
+
+# Muat ulang modul buatan sendiri setiap kali app jalan, agar setelah update di GitHub
+# Streamlit tidak memakai versi lama yang masih tersimpan di memori (ImportError).
+for _m in ("sinyal", "trend", "intraday"):
+    if _m in sys.modules:
+        importlib.reload(sys.modules[_m])
 
 from sinyal import ambil_banyak, analisa, baca_daftar_syariah
 from trend import LIAR_BATAS, RS_MIN, gerak_liar, rs_rank, skor_tt, trend_template
