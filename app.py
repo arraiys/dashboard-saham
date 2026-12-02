@@ -10,7 +10,7 @@ from plotly.subplots import make_subplots
 from pathlib import Path
 
 from sinyal import ambil_banyak, analisa, baca_daftar_syariah
-from trend import RS_MIN, rs_rank, skor_tt, trend_template
+from trend import LIAR_BATAS, RS_MIN, gerak_liar, rs_rank, skor_tt, trend_template
 
 st.set_page_config(page_title="Dashboard Sinyal Saham Syariah", page_icon="📈", layout="wide")
 st.title("📈 Dashboard Sinyal Saham Syariah")
@@ -131,6 +131,10 @@ with st.sidebar:
     else:
         kode_list = SYARIAH
     hanya_beli = st.checkbox("Tampilkan hanya sinyal BELI", value=False)
+    hindari_liar = st.checkbox(
+        "Hindari saham liar", value=True,
+        help="Saham yang pernah naik/turun >10% dalam sehari selama sebulan terakhir "
+             "ditandai ⚠️ liar dan BELI diturunkan (Harian → PANTAU, Intraday → PANTAU).")
     mode_analisa = st.radio("Mode analisa",
                             ["Harian (swing)", "Intraday 15m (SahamAI)"])
     if mode_analisa.startswith("Harian"):
@@ -264,7 +268,14 @@ if mode_analisa.startswith("Intraday"):
             d, i = muat_intraday(kode)
             sisa_jatah = modal * maks_saham / 100 - nilai_pegang.get(kode, 0)
             dana_kode = 0 if posisi_penuh else max(0, min(dana, sisa_jatah))
-            hasil_i.append(analisis(kode, d, i, modal, risiko_pct, ihsg=ihsg, dana=dana_kode))
+            h = analisis(kode, d, i, modal, risiko_pct, ihsg=ihsg, dana=dana_kode)
+            liar = gerak_liar(d) if d is not None and len(d) > 2 else 0.0
+            if liar > LIAR_BATAS:
+                h["Catatan"] = ", ".join(x for x in [f"⚠️ liar (±{liar:.0f}%/hari)",
+                                                     h.get("Catatan", "")] if x)
+                if hindari_liar and h.get("Status") in ("BELI", "TUNGGU", "CEK BESOK"):
+                    h["Status"] = "PANTAU"
+            hasil_i.append(h)
         except Exception as e:
             hasil_i.append({"Kode": kode, "Status": f"ERROR: {e}"})
         bar.progress(n / len(kode_list), text=f"{kode} ({n}/{len(kode_list)})")
@@ -361,10 +372,16 @@ for kode, r in hasil.items():
         catatan.append(f"volume sepi ({r['VolRasio']:.2f}x), tunggu ≥1x rata-rata")
         if r["risiko_%"] > maks_sl:
             catatan.append(f"SL juga terlalu lebar ({r['risiko_%']:.0f}% > {maks_sl}%)")
+    liar = gerak_liar(r["df"])
+    if liar > LIAR_BATAS and hindari_liar and r["sinyal"] == "BELI":
+        r["sinyal"] = "PANTAU"
+        catatan.append(f"saham liar (pernah ±{liar:.0f}% sehari)")
+    elif liar > LIAR_BATAS:
+        catatan.append(f"⚠️ liar (±{liar:.0f}%/hari)")
     if r["sinyal"] == "BELI" and r["risiko_%"] > maks_sl:
         r["sinyal"] = "PANTAU"
         catatan.append(f"SL terlalu lebar ({r['risiko_%']:.0f}% > {maks_sl}%), terlalu volatil")
-    turun = [c for c in catatan if c.startswith(("tren", "data <", "SL terlalu"))]
+    turun = [c for c in catatan if c.startswith(("tren", "data <", "SL terlalu", "saham liar"))]
     if kode in TAMBANG:
         catatan.append("⚠️ tambang")
     for c in turun:

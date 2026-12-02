@@ -71,3 +71,15 @@ def skor_tt(tt: dict, rs: int | None) -> int:
     if not tt.get("cukup"):
         return 0
     return tt["lolos"] + (1 if rs is not None and rs >= RS_MIN else 0)
+
+
+LIAR_HARI = 20          # sekitar 1 bulan bursa
+LIAR_BATAS = 10.0       # % naik/turun dalam sehari
+
+
+def gerak_liar(df: pd.DataFrame, hari: int = LIAR_HARI) -> float:
+    """Gerak harian terbesar (naik/turun, %) dalam `hari` hari bursa terakhir."""
+    c = df["Close"].astype(float).tail(hari + 1)
+    if len(c) < 2:
+        return 0.0
+    return float((c.pct_change().abs().max()) * 100)
