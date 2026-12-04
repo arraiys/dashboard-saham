@@ -463,7 +463,11 @@ if mode_analisa.startswith("Intraday"):
     st.caption("BELI = skor ≥5 (≥6 saat IHSG di bawah EMA20) + lolos semua filter • "
                "TUNGGU = skor cukup tapi belum waktunya (09:30 / terlalu jauh dari VWAP / "
                "baru 1 candle) • PANTAU = skor 3–4, di bawah VWAP, kalah dari IHSG, atau resisten terlalu "
-               "dekat • vs IHSG = selisih % saham dengan IHSG hari ini")
+               "dekat • vs IHSG = selisih % saham dengan IHSG hari ini • "
+               "**Cara pakai BELI (hasil backtest 60 hari):** pasang ANTREAN beli di harga "
+               "Entry (VWAP/EMA9), berlaku 1 jam; tidak match → batalkan. TP = +1% (TP1) untuk "
+               "semua lot, SL di kolom Stop, belum kena sampai 15:45 → jual. Saat IHSG di bawah "
+               "EMA20 tidak ada BELI. Untung backtest tipis (+0,25%/transaksi): pakai lot kecil.")
 
     beli = tb[tb["Status"] == "BELI"]
     if not beli.empty:

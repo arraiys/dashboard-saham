@@ -36,6 +36,10 @@ MAKS_JARAK_VWAP_ATR = 1.5     # harga > VWAP + 1.5x ATR = terlalu jauh, tunggu k
 MAKS_RSI_ENTRY = 70           # RSI 15m di atas ini = jangan kejar
 MIN_RR = 2.0                  # ruang ke resisten minimal 2x risiko
 JAM_MULAI = time(9, 30)       # hindari 30 menit pertama
+# Hasil backtest 60 hari (4 Des 2026): beli di harga pasar rugi; antre pullback di VWAP/EMA9
+# + hanya saat IHSG di atas EMA20 + TP 1% tetap = satu-satunya kombinasi yang untung.
+PULLBACK = True
+TP_PERSEN = 0.01
 
 
 def ema(s, n):
@@ -196,8 +200,18 @@ def analisis(kode, d, i, modal=10_000_000, risiko_pct=1.0, interval="15m",
         status = "HINDARI"
     terakhir = i.index[-1].tz_convert(WIB)
     telat = (pd.Timestamp.now(tz=WIB) - terakhir).total_seconds() / 60
-    if pasar_lemah and m["skor"] >= 5 and m["skor"] < batas_beli:
+    if PULLBACK and pasar_lemah and status in ("BELI", "TUNGGU"):
+        status = "PANTAU"
+        catatan.insert(0, "IHSG di bawah EMA20, jangan scalping")
+    elif pasar_lemah and m["skor"] >= 5 and m["skor"] < batas_beli:
         catatan.append("IHSG lemah, butuh skor 6")
+
+    # ---------- Entry antre pullback (hasil backtest) ----------
+    if PULLBACK:
+        entry_atas = entry_bawah                 # antre di VWAP/EMA9, bukan harga pasar
+        r = max(entry_bawah - stop, tick(harga))
+        tp1 = bulat(entry_bawah * (1 + TP_PERSEN), "atas")
+        tp2 = max(bulat(entry_bawah + r, "atas"), tp1 + tick(tp1))
     if kode in TAMBANG:
         catatan.append("⚠️ tambang")
 
@@ -215,7 +229,8 @@ def analisis(kode, d, i, modal=10_000_000, risiko_pct=1.0, interval="15m",
         "vs IHSG": None if rs is None else round(rs, 2),
         "VWAP": int(vwap), "RSI_i": round(m["rsi_i"], 1), "RSI_d": round(m["rsi_d"], 1),
         "RVOL": None if np.isnan(m["rvol"]) else round(m["rvol"], 2),
-        "Entry": f"{entry_bawah}-{entry_atas}", "Stop": stop,
+        "Entry": (f"antre {entry_bawah}" if PULLBACK else f"{entry_bawah}-{entry_atas}"),
+        "Stop": stop,
         "TP1": tp1, "TP2": tp2, "Lot": lot,
         "Catatan": ", ".join(catatan),
         "Data": terakhir.strftime("%d-%m %H:%M") + (" BASI" if telat > maks_delay else ""),
@@ -229,9 +244,15 @@ def auto_order(baris):
     lot = int(baris.get("Lot") or 0)
     if lot <= 0:
         return f"{baris['Kode']}: dana/risiko tidak cukup untuk 1 lot"
+    h = {k: int(baris[k]) for k in ("_entry", "Stop", "TP1", "TP2")}
+    if PULLBACK:
+        return (f"{baris['Kode']}  ANTRE BELI {lot} lot @{h['_entry']} (berlaku 1 jam, "
+                f"tidak match → batalkan)\n"
+                f"   SL  {h['Stop']}  ({lot} lot)\n"
+                f"   TP  {h['TP1']}  ({lot} lot, +1%)\n"
+                f"   Belum kena sampai 15:45 → jual, jangan menginap")
     lot1 = math.ceil(lot / 2) if lot > 1 else lot
     lot2 = lot - lot1
-    h = {k: int(baris[k]) for k in ("_entry", "Stop", "TP1", "TP2")}
     teks = (f"{baris['Kode']}  BELI {lot} lot @{h['_entry']}\n"
             f"   SL  {h['Stop']}  ({lot} lot)\n"
             f"   TP1 {h['TP1']}  ({lot1} lot)")
