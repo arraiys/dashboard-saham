@@ -1,0 +1,171 @@
+"""
+backtest.py — uji ulang sinyal BELI mode Harian pada data historis.
+
+Asumsi (sengaja dibuat realistis / sedikit pesimis):
+- Sinyal dibaca malam hari dari candle penutupan; order beli tereksekusi di harga
+  OPEN hari bursa berikutnya.
+- SL dari aturan app: min(close - atr_sl x ATR, low 5 hari - 1 tick).
+- Bila dalam satu hari High menyentuh TP dan Low menyentuh SL, dianggap SL lebih dulu.
+- Bila harga buka (gap) sudah di bawah SL / di atas TP, keluar di harga buka.
+- Posisi ditutup paksa di harga penutupan setelah MAKS_HARI hari bursa.
+- Biaya beli 0,15% dan jual 0,25%.
+- Satu posisi per saham: sinyal baru diabaikan selama posisi masih terbuka.
+- Filter Trend Template memakai 7 syarat harga/MA; syarat RS (lintas saham)
+  dianggap lolos, jadi filter tren di backtest sedikit lebih longgar dari app.
+"""
+import numpy as np
+import pandas as pd
+
+from sinyal import hitung_indikator
+
+FEE_BELI = 0.0015
+FEE_JUAL = 0.0025
+MAKS_HARI = 10
+
+STRATEGI = {
+    "TP 2% tetap": ("persen", 0.02),
+    "TP 1x risiko": ("r", 1.0),
+    "TP 1,5x risiko (default app)": ("r", 1.5),
+    "TP 2x risiko": ("r", 2.0),
+    "Separuh di 1x, SL ke impas, sisa 2x": ("bertahap", (1.0, 2.0)),
+}
+
+
+def _tick(h):
+    return np.select([h < 200, h < 500, h < 2000, h < 5000], [1, 2, 5, 10], 25)
+
+
+def _bawah(h):
+    t = _tick(h)
+    return np.floor(h / t) * t
+
+
+def _atas(h):
+    t = _tick(h)
+    return np.ceil(h / t) * t
+
+
+def sinyal_historis(df, atr_sl=1.5, tt_min=7, maks_sl=8, hindari_liar=True):
+    """Kembalikan DataFrame indikator + kolom 'beli' (bool) dan 'sl' per hari."""
+    d = hitung_indikator(df.astype(float))
+    c = d["Close"]
+    naik = c > c.shift(1)
+    skor = (np.where(d["EMA9"] > d["EMA21"], 1, -1)
+            + np.where(c > d["EMA50"], 1, -1)
+            + np.select([(d["RSI"] >= 50) & (d["RSI"] <= 70), d["RSI"] > 70, d["RSI"] < 30],
+                        [1, -1, 1], -1)
+            + np.where(d["VolRasio"] >= 1.5, np.where(naik, 1, -1), 0)
+            + ((d["EMA9"].shift(1) <= d["EMA21"].shift(1)) & (d["EMA9"] > d["EMA21"])).astype(int)
+            - ((d["EMA9"].shift(1) >= d["EMA21"].shift(1)) & (d["EMA9"] < d["EMA21"])).astype(int))
+    beli = (skor >= 3) & (d["VolRasio"] >= 1.0)
+
+    sl = _bawah(np.minimum(c - atr_sl * d["ATR"],
+                           d["Low"].rolling(5).min() - _tick(c)))
+    d["sl"] = sl
+    d["risiko_%"] = (c - sl) / c * 100
+    beli &= d["risiko_%"] <= maks_sl
+
+    if tt_min:
+        ma50, ma150, ma200 = (c.rolling(n).mean() for n in (50, 150, 200))
+        hi52 = d["High"].rolling(252, min_periods=200).max()
+        lo52 = d["Low"].rolling(252, min_periods=200).min()
+        lolos = ((c > ma150) & (c > ma200)).astype(int) + (ma150 > ma200).astype(int) \
+            + (ma200 > ma200.shift(21)).astype(int) \
+            + ((ma50 > ma150) & (ma50 > ma200)).astype(int) + (c > ma50).astype(int) \
+            + (c >= 1.3 * lo52).astype(int) + (c >= 0.75 * hi52).astype(int)
+        beli &= ma200.notna() & (lolos + 1 >= tt_min)      # +1 = syarat RS dianggap lolos
+
+    if hindari_liar:
+        liar = c.pct_change().abs().rolling(20).max() * 100 > 10
+        beli &= ~liar
+
+    d["beli"] = beli.fillna(False)
+    return d
+
+
+def _keluar(o, h, l, c, i0, stop, target, akhir):
+    """Cari hari & harga keluar mulai indeks i0. Kembalikan (indeks, harga, jenis)."""
+    for j in range(i0, akhir + 1):
+        if o[j] <= stop:
+            return j, o[j], "SL"
+        if o[j] >= target:
+            return j, o[j], "TP"
+        if l[j] <= stop:
+            return j, stop, "SL"
+        if h[j] >= target:
+            return j, target, "TP"
+    return akhir, c[akhir], "WAKTU"
+
+
+def uji_saham(kode, d, jenis, nilai):
+    o, h, l, c = (d[k].to_numpy(float) for k in ("Open", "High", "Low", "Close"))
+    beli, sl = d["beli"].to_numpy(), d["sl"].to_numpy(float)
+    idx = d.index
+    n, hasil, bebas_mulai = len(d), [], 0
+    for i in np.flatnonzero(beli):
+        if i < bebas_mulai or i + 1 >= n:
+            continue
+        e = i + 1                                   # beli di open besok
+        masuk, stop = o[e], sl[i]
+        if not np.isfinite(stop) or masuk <= stop:
+            continue                                # gap di bawah SL: order tidak masuk akal
+        r = masuk - stop
+        akhir = min(e + MAKS_HARI - 1, n - 1)
+        if jenis == "bertahap":
+            k1, k2 = nilai
+            tp1, tp2 = _atas(masuk + k1 * r), _atas(masuk + k2 * r)
+            j1, p1, t1 = _keluar(o, h, l, c, e, stop, tp1, akhir)
+            if t1 == "TP":
+                impas = _atas(masuk * (1 + FEE_BELI) / (1 - FEE_JUAL))
+                # sisa separuh: SL naik ke impas mulai hari berikutnya
+                if j1 < akhir:
+                    j2, p2, t2 = _keluar(o, h, l, c, j1 + 1, impas, tp2, akhir)
+                else:
+                    j2, p2, t2 = j1, c[j1], "WAKTU"
+                jual = 0.5 * p1 + 0.5 * p2
+                j_akhir, ket = j2, f"TP1+{t2}"
+            else:
+                jual, j_akhir, ket = p1, j1, t1
+        else:
+            target = _atas(masuk * (1 + nilai)) if jenis == "persen" else _atas(masuk + nilai * r)
+            j_akhir, jual, ket = _keluar(o, h, l, c, e, stop, target, akhir)
+        bersih = (jual * (1 - FEE_JUAL)) / (masuk * (1 + FEE_BELI)) - 1
+        hasil.append({"Kode": kode, "Tgl beli": idx[e].date(), "Beli": masuk,
+                      "Jual": round(jual, 1), "Hasil %": bersih * 100,
+                      "Hari": j_akhir - e + 1, "Keluar": ket})
+        bebas_mulai = j_akhir + 1
+    return hasil
+
+
+def jalankan(data, atr_sl=1.5, tt_min=7, maks_sl=8, hindari_liar=True):
+    """data: {kode: DataFrame harian}. Kembalikan (ringkasan, {strategi: daftar transaksi})."""
+    sinyal = {}
+    for kode, df in data.items():
+        if len(df) >= 260:
+            try:
+                sinyal[kode] = sinyal_historis(df, atr_sl, tt_min, maks_sl, hindari_liar)
+            except Exception:
+                pass
+    baris, detail = [], {}
+    for nama, (jenis, nilai) in STRATEGI.items():
+        tr = [t for kode, d in sinyal.items() for t in uji_saham(kode, d, jenis, nilai)]
+        detail[nama] = pd.DataFrame(tr)
+        if not tr:
+            baris.append({"Strategi": nama, "Transaksi": 0})
+            continue
+        x = np.array([t["Hasil %"] for t in tr])
+        menang, kalah = x[x > 0], x[x <= 0]
+        baris.append({
+            "Strategi": nama,
+            "Transaksi": len(x),
+            "Menang %": len(menang) / len(x) * 100,
+            "Rata-rata %": x.mean(),
+            "Rata menang %": menang.mean() if len(menang) else 0.0,
+            "Rata kalah %": kalah.mean() if len(kalah) else 0.0,
+            "Rugi terbesar %": x.min(),
+            "Profit factor": (menang.sum() / -kalah.sum()) if kalah.sum() < 0 else np.inf,
+            "Hari tahan": np.mean([t["Hari"] for t in tr]),
+            "Total %": x.sum(),
+        })
+    ringkas = pd.DataFrame(baris).sort_values("Rata-rata %", ascending=False, na_position="last")
+    return ringkas, detail, len(sinyal)

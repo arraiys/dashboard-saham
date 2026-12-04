@@ -13,7 +13,7 @@ import sys
 
 # Muat ulang modul buatan sendiri setiap kali app jalan, agar setelah update di GitHub
 # Streamlit tidak memakai versi lama yang masih tersimpan di memori (ImportError).
-for _m in ("sinyal", "trend", "intraday"):
+for _m in ("sinyal", "trend", "intraday", "backtest"):
     if _m in sys.modules:
         importlib.reload(sys.modules[_m])
 
@@ -144,8 +144,9 @@ with st.sidebar:
         help="Saham yang pernah naik/turun >10% dalam sehari selama sebulan terakhir "
              "ditandai ⚠️ liar dan BELI diturunkan (Harian → PANTAU, Intraday → PANTAU).")
     mode_analisa = st.radio("Mode analisa",
-                            ["Harian (swing)", "Intraday 15m (SahamAI)"])
-    if mode_analisa.startswith("Harian"):
+                            ["Harian (swing)", "Intraday 15m (SahamAI)",
+                             "Backtest (uji TP/SL)"])
+    if not mode_analisa.startswith("Intraday"):
         periode = st.selectbox("Periode data", ["6mo", "1y", "2y"], index=1)
         atr_sl = st.slider("Jarak Stop Loss (x ATR)", 1.0, 3.0, 1.5, 0.1)
         rr1 = st.slider("Take Profit 1 (x risiko)", 1.0, 3.0, 1.5, 0.5)
@@ -250,6 +251,58 @@ posisi_penuh = jumlah_posisi >= maks_posisi
 
 if not kode_list:
     st.info("Belum ada saham syariah untuk ditampilkan.")
+    st.stop()
+
+# ================= MODE BACKTEST =================
+if mode_analisa.startswith("Backtest"):
+    from backtest import MAKS_HARI, jalankan  # noqa: E402
+
+    @st.cache_data(ttl=12 * 3600, show_spinner=False)
+    def muat_backtest(kode_tuple):
+        return ambil_banyak(list(kode_tuple), "3y")
+
+    st.subheader("Backtest — seberapa sering TP tersentuh sebelum SL?")
+    st.caption(f"Sinyal BELI mode Harian diuji ulang pada data ±3 tahun ({len(kode_list)} saham, "
+               f"filter: SL x{atr_sl} ATR, maks SL {maks_sl}%, Trend Template "
+               f"{'≥' + str(tt_min) + '/8' if tt_min else 'mati'}, saham liar "
+               f"{'dihindari' if hindari_liar else 'diikutkan'}). Beli di harga buka besok, "
+               f"sudah dipotong biaya 0,4%, ditutup paksa setelah {MAKS_HARI} hari bursa.")
+    with st.spinner("Mengambil data 3 tahun & menguji strategi (pertama kali ±1 menit)..."):
+        data_bt = muat_backtest(tuple(kode_list))
+        ringkas, detail, n_saham = jalankan(data_bt, atr_sl, tt_min, maks_sl, hindari_liar)
+    if ringkas["Transaksi"].fillna(0).sum() == 0:
+        st.info("Tidak ada sinyal BELI di periode ini dengan filter sekarang. "
+                "Coba longgarkan filter (Trend Template / maks SL) atau pakai DES likuid.")
+        st.stop()
+    terbaik = ringkas.iloc[0]
+    st.success(f"Terbaik: **{terbaik['Strategi']}** — rata-rata {terbaik['Rata-rata %']:+.2f}% "
+               f"bersih per transaksi, menang {terbaik['Menang %']:.0f}% dari "
+               f"{int(terbaik['Transaksi'])} transaksi ({n_saham} saham ber-data).")
+    st.dataframe(
+        ringkas.style.format({"Menang %": "{:.0f}%", "Rata-rata %": "{:+.2f}%",
+                              "Rata menang %": "{:+.2f}%", "Rata kalah %": "{:+.2f}%",
+                              "Rugi terbesar %": "{:+.1f}%", "Profit factor": "{:.2f}",
+                              "Hari tahan": "{:.1f}", "Total %": "{:+.0f}%"}, na_rep="-"),
+        hide_index=True, use_container_width=True)
+    st.caption("Cara baca: **Rata-rata %** = hasil bersih rata-rata per transaksi (paling penting, "
+               "harus positif) • **Menang %** = berapa persen transaksi untung • **Profit factor** "
+               "= total untung ÷ total rugi (>1 = untung, ≥1,3 = bagus) • Hasil masa lalu bukan "
+               "jaminan, tapi strategi yang rugi di backtest hampir pasti rugi juga di pasar.")
+    pilih_s = st.selectbox("Lihat daftar transaksi", ringkas["Strategi"].tolist())
+    tr = detail.get(pilih_s)
+    if tr is not None and len(tr):
+        per_saham = (tr.groupby("Kode")["Hasil %"].agg(["count", "mean", "sum"])
+                     .rename(columns={"count": "Transaksi", "mean": "Rata-rata %",
+                                      "sum": "Total %"})
+                     .sort_values("Total %", ascending=False))
+        k1, k2 = st.columns(2)
+        k1.markdown("**Per saham**")
+        k1.dataframe(per_saham.style.format({"Rata-rata %": "{:+.2f}%", "Total %": "{:+.1f}%"}),
+                     use_container_width=True)
+        k2.markdown("**Transaksi terakhir**")
+        k2.dataframe(tr.sort_values("Tgl beli", ascending=False).head(50)
+                     .style.format({"Beli": "{:,.0f}", "Jual": "{:,.0f}", "Hasil %": "{:+.2f}%"}),
+                     hide_index=True, use_container_width=True)
     st.stop()
 
 # ================= MODE INTRADAY (SahamAI) =================
