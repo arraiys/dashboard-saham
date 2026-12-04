@@ -261,36 +261,79 @@ if mode_analisa.startswith("Backtest"):
     def muat_backtest(kode_tuple):
         return ambil_banyak(list(kode_tuple), "3y")
 
-    st.subheader("Backtest — seberapa sering TP tersentuh sebelum SL?")
+    @st.cache_data(ttl=12 * 3600, show_spinner=False)
+    def muat_ihsg_3y():
+        import yfinance as yf
+        df = yf.download("^JKSE", period="3y", interval="1d", auto_adjust=False,
+                         progress=False)
+        if isinstance(df.columns, pd.MultiIndex):
+            df.columns = df.columns.get_level_values(0)
+        return df.dropna()
+
+    st.subheader("Backtest — cara masuk & TP mana yang benar-benar untung?")
     st.caption(f"Sinyal BELI mode Harian diuji ulang pada data ±3 tahun ({len(kode_list)} saham, "
-               f"filter: SL x{atr_sl} ATR, maks SL {maks_sl}%, Trend Template "
+               f"SL x{atr_sl} ATR, maks SL {maks_sl}%, Trend Template "
                f"{'≥' + str(tt_min) + '/8' if tt_min else 'mati'}, saham liar "
-               f"{'dihindari' if hindari_liar else 'diikutkan'}). Beli di harga buka besok, "
-               f"sudah dipotong biaya 0,4%, ditutup paksa setelah {MAKS_HARI} hari bursa.")
-    with st.spinner("Mengambil data 3 tahun & menguji strategi (pertama kali ±1 menit)..."):
+               f"{'dihindari' if hindari_liar else 'diikutkan'}). Sudah dipotong biaya 0,4%, "
+               f"ditutup paksa setelah {MAKS_HARI} hari bursa. Antrean beli berlaku 2 hari.")
+    with st.spinner("Mengambil data 3 tahun & menguji semua kombinasi (pertama kali ±1–2 menit)..."):
         data_bt = muat_backtest(tuple(kode_list))
-        ringkas, detail, n_saham = jalankan(data_bt, atr_sl, tt_min, maks_sl, hindari_liar)
-    if ringkas["Transaksi"].fillna(0).sum() == 0:
+        try:
+            ihsg_bt = muat_ihsg_3y()
+        except Exception:
+            ihsg_bt = None
+        peta, jumlah, semua, n_saham = jalankan(data_bt, atr_sl, tt_min, maks_sl,
+                                                hindari_liar, ihsg_bt)
+    if jumlah.to_numpy().sum() == 0:
         st.info("Tidak ada sinyal BELI di periode ini dengan filter sekarang. "
                 "Coba longgarkan filter (Trend Template / maks SL) atau pakai DES likuid.")
         st.stop()
-    terbaik = ringkas.iloc[0]
-    st.success(f"Terbaik: **{terbaik['Strategi']}** — rata-rata {terbaik['Rata-rata %']:+.2f}% "
-               f"bersih per transaksi, menang {terbaik['Menang %']:.0f}% dari "
-               f"{int(terbaik['Transaksi'])} transaksi ({n_saham} saham ber-data).")
-    st.dataframe(
-        ringkas.style.format({"Menang %": "{:.0f}%", "Rata-rata %": "{:+.2f}%",
-                              "Rata menang %": "{:+.2f}%", "Rata kalah %": "{:+.2f}%",
-                              "Rugi terbesar %": "{:+.1f}%", "Profit factor": "{:.2f}",
-                              "Hari tahan": "{:.1f}", "Total %": "{:+.0f}%"}, na_rep="-"),
-        hide_index=True, use_container_width=True)
-    st.caption("Cara baca: **Rata-rata %** = hasil bersih rata-rata per transaksi (paling penting, "
-               "harus positif) • **Menang %** = berapa persen transaksi untung • **Profit factor** "
-               "= total untung ÷ total rugi (>1 = untung, ≥1,3 = bagus) • Hasil masa lalu bukan "
-               "jaminan, tapi strategi yang rugi di backtest hampir pasti rugi juga di pasar.")
-    pilih_s = st.selectbox("Lihat daftar transaksi", ringkas["Strategi"].tolist())
-    tr = detail.get(pilih_s)
-    if tr is not None and len(tr):
+
+    MIN_TR = 30
+    layak = peta.where(jumlah >= MIN_TR)
+    if layak.notna().any().any():
+        m_best, s_best = layak.stack().idxmax()
+        nilai_best = peta.loc[m_best, s_best]
+        (st.success if nilai_best > 0 else st.error)(
+            f"Terbaik (≥{MIN_TR} transaksi): **{m_best}** + **{s_best}** → "
+            f"{nilai_best:+.2f}% bersih per transaksi dari {int(jumlah.loc[m_best, s_best])} "
+            "transaksi." + ("" if nilai_best > 0 else
+                            " Semua kombinasi masih rugi: jangan dipakai dulu."))
+    else:
+        m_best, s_best = peta.index[0], peta.columns[0]
+
+    def warna_hasil(v):
+        if pd.isna(v):
+            return ""
+        return "background-color:#1b5e20;color:white" if v > 0.3 else (
+            "background-color:#33691e;color:white" if v > 0 else
+            "background-color:#b71c1c;color:white" if v < -0.5 else
+            "background-color:#5d4037;color:white")
+
+    st.markdown("**Peta hasil: rata-rata % bersih per transaksi** (baris = cara masuk, "
+                "kolom = cara ambil untung). Hijau = untung.")
+    st.dataframe(peta.style.map(warna_hasil).format("{:+.2f}%", na_rep="-"),
+                 use_container_width=True)
+    with st.expander("Jumlah transaksi per kombinasi"):
+        st.dataframe(jumlah, use_container_width=True)
+    st.caption("Kombinasi dengan <30 transaksi belum bisa dipercaya. Hasil masa lalu bukan "
+               "jaminan, tapi kombinasi yang rugi di backtest hampir pasti rugi juga di pasar.")
+
+    st.markdown("**Detail satu kombinasi**")
+    c1, c2 = st.columns(2)
+    m_pilih = c1.selectbox("Cara masuk", list(peta.index), index=list(peta.index).index(m_best))
+    s_pilih = c2.selectbox("Cara ambil untung", list(peta.columns),
+                           index=list(peta.columns).index(s_best))
+    r, tr = semua[(m_pilih, s_pilih)]
+    if r.get("Transaksi", 0):
+        k = st.columns(4)
+        k[0].metric("Transaksi", int(r["Transaksi"]))
+        k[1].metric("Menang", f"{r['Menang %']:.0f}%")
+        k[2].metric("Rata-rata bersih", f"{r['Rata-rata %']:+.2f}%")
+        k[3].metric("Profit factor", f"{r['Profit factor']:.2f}")
+        st.caption(f"Rata menang {r['Rata menang %']:+.2f}% • rata kalah {r['Rata kalah %']:+.2f}% "
+                   f"• rugi terbesar {r['Rugi terbesar %']:+.1f}% • tahan rata-rata "
+                   f"{r['Hari tahan']:.1f} hari")
         per_saham = (tr.groupby("Kode")["Hasil %"].agg(["count", "mean", "sum"])
                      .rename(columns={"count": "Transaksi", "mean": "Rata-rata %",
                                       "sum": "Total %"})
@@ -303,6 +346,8 @@ if mode_analisa.startswith("Backtest"):
         k2.dataframe(tr.sort_values("Tgl beli", ascending=False).head(50)
                      .style.format({"Beli": "{:,.0f}", "Jual": "{:,.0f}", "Hasil %": "{:+.2f}%"}),
                      hide_index=True, use_container_width=True)
+    else:
+        st.info("Tidak ada transaksi untuk kombinasi ini.")
     st.stop()
 
 # ================= MODE INTRADAY (SahamAI) =================
