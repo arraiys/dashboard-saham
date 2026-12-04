@@ -149,8 +149,15 @@ with st.sidebar:
     if not mode_analisa.startswith("Intraday"):
         periode = st.selectbox("Periode data", ["6mo", "1y", "2y"], index=1)
         atr_sl = st.slider("Jarak Stop Loss (x ATR)", 1.0, 3.0, 1.5, 0.1)
-        rr1 = st.slider("Take Profit 1 (x risiko)", 1.0, 3.0, 1.5, 0.5)
-        rr2 = st.slider("Take Profit 2 (x risiko)", 2.0, 5.0, 3.0, 0.5)
+        pakai_pullback = st.checkbox(
+            "Entry antre pullback + filter IHSG", value=True,
+            help="Hasil backtest JII 3 tahun: satu-satunya cara yang untung. Beli BUKAN di "
+                 "harga buka, tapi antre di harga penutupan − 0,5x ATR (berlaku 2 hari), dan "
+                 "hanya saat IHSG di atas EMA20.")
+        rr1 = st.slider("Take Profit 1 (x risiko)", 1.0, 3.0, 1.0, 0.5,
+                        help="Backtest: jual separuh di TP1 1x risiko.")
+        rr2 = st.slider("Take Profit 2 (x risiko)", 1.5, 5.0, 2.0, 0.5,
+                        help="Backtest: sisa di TP2 2x risiko.")
         tt_pilihan = st.selectbox(
             "Filter Trend Template (Minervini)",
             ["Minimal 7 dari 8", "Wajib 8 dari 8", "Minimal 6 dari 8", "Mati"],
@@ -455,8 +462,29 @@ with st.spinner(f"Mengambil data {len(kode_list)} saham..."):
 
 # ---------- Trend Template + kekuatan relatif (lintas saham) ----------
 from intraday import TAMBANG  # noqa: E402
+from sinyal import bulatkan  # noqa: E402
 rs_semua = rs_rank({k: t["ret_w"] for k, t in tt_semua.items()})
+ihsg_lemah = False
+if pakai_pullback:
+    try:
+        ih = muat_ihsg()
+        ihsg_lemah = bool(ih["bawah_ema20"])
+        (st.error if ihsg_lemah else st.info)(
+            f"IHSG {ih['harga']:,.0f} ({ih['chg']:+.2f}%) — "
+            + ("di BAWAH EMA20: tidak ada BELI baru (hasil backtest: rugi saat pasar lemah)."
+               if ihsg_lemah else "di atas EMA20: pasar sehat, sinyal BELI boleh dipakai."))
+    except Exception as e:
+        st.warning(f"IHSG gagal diambil ({e}); filter IHSG dilewati.")
 for kode, r in hasil.items():
+    if pakai_pullback:
+        atr_akhir = float(r["df"]["ATR"].iloc[-1])
+        antre = bulatkan(r["harga"] - 0.5 * atr_akhir)
+        risiko = antre - r["stop_loss"]
+        r["entry"] = antre
+        if risiko > 0:
+            r["tp1"] = bulatkan(antre + rr1 * risiko, ke_bawah=False)
+            r["tp2"] = bulatkan(antre + rr2 * risiko, ke_bawah=False)
+            r["risiko_%"] = round(risiko / antre * 100, 2)
     tt = tt_semua[kode]
     rs = rs_semua.get(kode)
     nilai_tt = skor_tt(tt, rs)
@@ -482,7 +510,14 @@ for kode, r in hasil.items():
     if r["sinyal"] == "BELI" and r["risiko_%"] > maks_sl:
         r["sinyal"] = "PANTAU"
         catatan.append(f"SL terlalu lebar ({r['risiko_%']:.0f}% > {maks_sl}%), terlalu volatil")
-    turun = [c for c in catatan if c.startswith(("tren", "data <", "SL terlalu", "saham liar"))]
+    if pakai_pullback and r["sinyal"] == "BELI" and r["entry"] <= r["stop_loss"]:
+        r["sinyal"] = "PANTAU"
+        catatan.append("SL terlalu dekat dengan harga antre")
+    if pakai_pullback and r["sinyal"] == "BELI" and ihsg_lemah:
+        r["sinyal"] = "PANTAU"
+        catatan.append("IHSG di bawah EMA20")
+    turun = [c for c in catatan if c.startswith(("tren", "data <", "SL terlalu", "saham liar",
+                                                  "IHSG"))]
     if kode in TAMBANG:
         catatan.append("⚠️ tambang")
     for c in turun:
@@ -491,7 +526,7 @@ for kode, r in hasil.items():
         "Kode": kode, "Harga": int(r["harga"]), "Sinyal": r["sinyal"],
         "Skor": r["skor"], "TT": f"{nilai_tt}/8" if tt["cukup"] else "-",
         "RS": rs, "RSI": r["RSI"], "Vol x": r["VolRasio"],
-        "Stop Loss": int(r["stop_loss"]), "TP1": int(r["tp1"]),
+        "Antre Beli": int(r["entry"]), "Stop Loss": int(r["stop_loss"]), "TP1": int(r["tp1"]),
         "TP2": int(r["tp2"]), "Risiko %": r["risiko_%"],
         "Catatan": ", ".join(catatan), "_tt": nilai_tt,
     })
@@ -542,7 +577,7 @@ if tgl_data < hari_bursa_terakhir:
     st.warning("Data belum terbaru (mungkin hari libur bursa atau Yahoo terlambat).")
 gaya = (tabel.style.map(warna, subset=["Sinyal"])
         .map(warna_vol, subset=["Vol x"])
-        .format({"Harga": "{:,.0f}", "Stop Loss": "{:,.0f}", "TP1": "{:,.0f}",
+        .format({"Harga": "{:,.0f}", "Antre Beli": "{:,.0f}", "Stop Loss": "{:,.0f}", "TP1": "{:,.0f}",
                  "TP2": "{:,.0f}", "RSI": "{:.1f}", "Vol x": "{:.2f}x",
                  "Risiko %": "{:.1f}%", "RS": "{:.0f}"}, na_rep="-"))
 st.dataframe(gaya, hide_index=True, use_container_width=True)
@@ -552,7 +587,11 @@ st.caption("BELI = skor ≥3 + volume ≥ rata-rata"
            + " • PANTAU = teknikal bagus tapi volume sepi / tren belum kuat / terlalu volatil • "
            "TT = syarat Trend Template yang lolos • RS = kekuatan relatif 1–99 "
            f"dibanding saham lain di daftar (≥{RS_MIN} = kuat) • "
-           "Risiko % = jarak entry ke Stop Loss")
+           "Risiko % = jarak Antre Beli ke Stop Loss"
+           + (" • **Cara pakai BELI:** pasang antrean beli di harga *Antre Beli* (berlaku 2 hari "
+              "bursa, kalau tidak match batalkan, jangan kejar). Setelah match: Auto Order SL, "
+              "jual separuh di TP1, lalu naikkan SL sisa ke harga beli + biaya, sisa di TP2."
+              if pakai_pullback else ""))
 
 # ---------- Detail per saham ----------
 st.subheader("Detail")
@@ -562,7 +601,7 @@ df = r["df"].tail(120)
 
 c1, c2, c3, c4 = st.columns(4)
 c1.metric("Sinyal", r["sinyal"], f"skor {r['skor']:+d}")
-c2.metric("Entry", f"{r['entry']:,.0f}")
+c2.metric("Antre Beli" if pakai_pullback else "Entry", f"{r['entry']:,.0f}")
 c3.metric("Stop Loss", f"{r['stop_loss']:,.0f}", f"-{r['risiko_%']}%")
 c4.metric("TP1 / TP2", f"{r['tp1']:,.0f} / {r['tp2']:,.0f}")
 
