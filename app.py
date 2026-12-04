@@ -13,7 +13,7 @@ import sys
 
 # Muat ulang modul buatan sendiri setiap kali app jalan, agar setelah update di GitHub
 # Streamlit tidak memakai versi lama yang masih tersimpan di memori (ImportError).
-for _m in ("sinyal", "trend", "intraday", "backtest"):
+for _m in ("sinyal", "trend", "intraday", "backtest", "backtest_intraday"):
     if _m in sys.modules:
         importlib.reload(sys.modules[_m])
 
@@ -145,8 +145,8 @@ with st.sidebar:
              "ditandai ⚠️ liar dan BELI diturunkan (Harian → PANTAU, Intraday → PANTAU).")
     mode_analisa = st.radio("Mode analisa",
                             ["Harian (swing)", "Intraday 15m (SahamAI)",
-                             "Backtest (uji TP/SL)"])
-    if not mode_analisa.startswith("Intraday"):
+                             "Backtest Harian (3 tahun)", "Backtest Intraday (60 hari)"])
+    if mode_analisa in ("Harian (swing)", "Backtest Harian (3 tahun)"):
         periode = st.selectbox("Periode data", ["6mo", "1y", "2y"], index=1)
         atr_sl = st.slider("Jarak Stop Loss (x ATR)", 1.0, 3.0, 1.5, 0.1)
         pakai_pullback = st.checkbox(
@@ -263,6 +263,7 @@ if not kode_list:
 # ================= MODE BACKTEST =================
 if mode_analisa.startswith("Backtest"):
     from backtest import MAKS_HARI, jalankan  # noqa: E402
+    import backtest_intraday as bti  # noqa: E402
 
     @st.cache_data(ttl=12 * 3600, show_spinner=False)
     def muat_backtest(kode_tuple):
@@ -277,26 +278,67 @@ if mode_analisa.startswith("Backtest"):
             df.columns = df.columns.get_level_values(0)
         return df.dropna()
 
-    st.subheader("Backtest — cara masuk & TP mana yang benar-benar untung?")
-    st.caption(f"Sinyal BELI mode Harian diuji ulang pada data ±3 tahun ({len(kode_list)} saham, "
-               f"SL x{atr_sl} ATR, maks SL {maks_sl}%, Trend Template "
-               f"{'≥' + str(tt_min) + '/8' if tt_min else 'mati'}, saham liar "
-               f"{'dihindari' if hindari_liar else 'diikutkan'}). Sudah dipotong biaya 0,4%, "
-               f"ditutup paksa setelah {MAKS_HARI} hari bursa. Antrean beli berlaku 2 hari.")
-    with st.spinner("Mengambil data 3 tahun & menguji semua kombinasi (pertama kali ±1–2 menit)..."):
-        data_bt = muat_backtest(tuple(kode_list))
-        try:
-            ihsg_bt = muat_ihsg_3y()
-        except Exception:
-            ihsg_bt = None
-        peta, jumlah, semua, n_saham = jalankan(data_bt, atr_sl, tt_min, maks_sl,
-                                                hindari_liar, ihsg_bt)
-    if jumlah.to_numpy().sum() == 0:
-        st.info("Tidak ada sinyal BELI di periode ini dengan filter sekarang. "
-                "Coba longgarkan filter (Trend Template / maks SL) atau pakai DES likuid.")
-        st.stop()
+    @st.cache_data(ttl=6 * 3600, show_spinner=False)
+    def muat_15m(kode_tuple):
+        import yfinance as yf
+        peta_t = {k: (k if "." in k or k.startswith("^") else k + ".JK") for k in kode_tuple}
+        data = yf.download(list(peta_t.values()), period="60d", interval="15m",
+                           group_by="ticker", auto_adjust=False, threads=True, progress=False)
+        hasil = {}
+        for k, t in peta_t.items():
+            try:
+                df = data[t] if isinstance(data.columns, pd.MultiIndex) else data
+                df = df.dropna()
+                if len(df):
+                    hasil[k] = df
+            except KeyError:
+                pass
+        return hasil
 
-    MIN_TR = 30
+    @st.cache_data(ttl=6 * 3600, show_spinner=False)
+    def muat_harian_1y(kode_tuple):
+        return ambil_banyak(list(kode_tuple), "1y")
+
+    if mode_analisa.startswith("Backtest Intraday"):
+        st.subheader("Backtest Intraday 15m — apakah aturan scalping untung?")
+        st.caption(f"Aturan mode Intraday diuji pada ±60 hari terakhir ({len(kode_list)} saham; "
+                   "Yahoo hanya menyimpan data 15 menit ±60 hari, jadi ini gambaran kasar). "
+                   "Beli ±15 menit setelah sinyal (data tertunda), atau antre di VWAP/EMA9 "
+                   "selama 1 jam. Keluar di TP/SL atau dijual di penutupan hari itu. "
+                   "Sudah dipotong biaya 0,4%.")
+        with st.spinner("Mengambil data 15 menit 60 hari & menguji (pertama kali ±1–2 menit)..."):
+            d15 = muat_15m(tuple(kode_list))
+            dhar = muat_harian_1y(tuple(kode_list))
+            try:
+                ih15 = muat_15m(("^JKSE",)).get("^JKSE")
+                ihd = muat_ihsg_3y()
+            except Exception:
+                ih15, ihd = None, None
+            peta, jumlah, semua, n_saham = bti.jalankan(d15, dhar, ih15, ihd, hindari_liar)
+        MIN_TR = 20
+        harian_bt = False
+    else:
+        harian_bt = True
+    if harian_bt:
+        st.subheader("Backtest Harian — cara masuk & TP mana yang benar-benar untung?")
+        st.caption(f"Sinyal BELI mode Harian diuji ulang pada data ±3 tahun ({len(kode_list)} "
+                   f"saham, SL x{atr_sl} ATR, maks SL {maks_sl}%, Trend Template "
+                   f"{'≥' + str(tt_min) + '/8' if tt_min else 'mati'}, saham liar "
+                   f"{'dihindari' if hindari_liar else 'diikutkan'}). Sudah dipotong biaya 0,4%, "
+                   f"ditutup paksa setelah {MAKS_HARI} hari bursa. Antrean beli berlaku 2 hari.")
+        with st.spinner("Mengambil data 3 tahun & menguji semua kombinasi (pertama kali ±1–2 menit)..."):
+            data_bt = muat_backtest(tuple(kode_list))
+            try:
+                ihsg_bt = muat_ihsg_3y()
+            except Exception:
+                ihsg_bt = None
+            peta, jumlah, semua, n_saham = jalankan(data_bt, atr_sl, tt_min, maks_sl,
+                                                    hindari_liar, ihsg_bt)
+        MIN_TR = 30
+    if jumlah.empty or jumlah.to_numpy().sum() == 0:
+        st.info("Tidak ada sinyal BELI di periode ini dengan filter sekarang. "
+                "Coba pakai DES likuid atau longgarkan filter.")
+        st.stop()
     layak = peta.where(jumlah >= MIN_TR)
     if layak.notna().any().any():
         m_best, s_best = layak.stack().idxmax()
@@ -323,7 +365,7 @@ if mode_analisa.startswith("Backtest"):
                  use_container_width=True)
     with st.expander("Jumlah transaksi per kombinasi"):
         st.dataframe(jumlah, use_container_width=True)
-    st.caption("Kombinasi dengan <30 transaksi belum bisa dipercaya. Hasil masa lalu bukan "
+    st.caption(f"Kombinasi dengan <{MIN_TR} transaksi belum bisa dipercaya. Hasil masa lalu bukan "
                "jaminan, tapi kombinasi yang rugi di backtest hampir pasti rugi juga di pasar.")
 
     st.markdown("**Detail satu kombinasi**")
@@ -339,8 +381,8 @@ if mode_analisa.startswith("Backtest"):
         k[2].metric("Rata-rata bersih", f"{r['Rata-rata %']:+.2f}%")
         k[3].metric("Profit factor", f"{r['Profit factor']:.2f}")
         st.caption(f"Rata menang {r['Rata menang %']:+.2f}% • rata kalah {r['Rata kalah %']:+.2f}% "
-                   f"• rugi terbesar {r['Rugi terbesar %']:+.1f}% • tahan rata-rata "
-                   f"{r['Hari tahan']:.1f} hari")
+                   f"• rugi terbesar {r['Rugi terbesar %']:+.1f}%"
+                   + (f" • tahan rata-rata {r['Hari tahan']:.1f} hari" if harian_bt else ""))
         per_saham = (tr.groupby("Kode")["Hasil %"].agg(["count", "mean", "sum"])
                      .rename(columns={"count": "Transaksi", "mean": "Rata-rata %",
                                       "sum": "Total %"})
