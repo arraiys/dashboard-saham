@@ -33,6 +33,7 @@ CARA_MASUK = {
     "Antre di EMA20 + IHSG": ("ema20_ihsg", 0.5),
     "Pullback 0,5x ATR + tunggu pantulan + IHSG": ("pantul_ihsg", 0.5),
     "Pullback 0,5x ATR + IHSG + harga wajar (≤1,5 ATR di atas EMA20)": ("limit_ihsg_wajar", 0.5),
+    "Tunggu pantulan + IHSG + harga wajar": ("pantul_ihsg_wajar", 0.5),
 }
 MAKS_REGANG = 1.5       # "harga wajar": maksimal 1,5x ATR di atas EMA20
 LIMIT_HARI = 2          # antrean beli berlaku 2 hari bursa
@@ -271,7 +272,8 @@ def jalankan(data, atr_sl=1.5, tt_min=7, maks_sl=8, hindari_liar=True, ihsg_df=N
     return pd.DataFrame(peta).T, pd.DataFrame(jumlah).T, semua, len(sinyal)
 
 
-def cek_pantulan(df, atr_sl=1.5, tt_min=7, maks_sl=8, hindari_liar=True, mundur=3, m_atr=0.5):
+def cek_pantulan(df, atr_sl=1.5, tt_min=7, maks_sl=8, hindari_liar=True, mundur=3, m_atr=0.5,
+                 wajar=False):
     """Apakah HARI TERAKHIR adalah hari 'pantulan' dari sinyal BELI 1–3 hari sebelumnya?
     Pantulan = low menyentuh zona (close sinyal − 0,5x ATR) lalu ditutup hijau di atas zona,
     tanpa menyentuh SL sejak sinyal. Kalau ya, kembalikan {tgl sinyal, sl}; kalau tidak, None.
@@ -282,6 +284,8 @@ def cek_pantulan(df, atr_sl=1.5, tt_min=7, maks_sl=8, hindari_liar=True, mundur=
         return None
     o, l, c = (d[k].to_numpy(float) for k in ("Open", "Low", "Close"))
     atr, sl, beli = d["ATR"].to_numpy(float), d["sl"].to_numpy(float), d["beli"].to_numpy(bool)
+    if wajar:
+        beli = beli & (d["regang"].to_numpy(float) <= MAKS_REGANG)
     k = len(d) - 1
     for i in range(k - 1, max(-1, k - 1 - mundur), -1):
         if not beli[i]:

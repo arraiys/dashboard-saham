@@ -610,7 +610,7 @@ for kode, r in hasil.items():
             r["sinyal"] = "SIAP"
             catatan.insert(0, f"JANGAN beli dulu: tunggu harga turun ke ≤{r['entry']:,.0f} lalu "
                               "ditutup hijau di atasnya (1–3 hari ke depan)")
-        p = cek_pantulan(r["df"], atr_sl, tt_min, maks_sl, hindari_liar)
+        p = cek_pantulan(r["df"], atr_sl, tt_min, maks_sl, hindari_liar, wajar=wajib_wajar)
         if p and not ihsg_lemah:
             risiko_p = r["harga"] - p["sl"]
             if risiko_p > 0 and risiko_p / r["harga"] * 100 <= maks_sl:
