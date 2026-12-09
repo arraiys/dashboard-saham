@@ -121,76 +121,92 @@ with st.sidebar:
         st.caption(f"DES OJK: {len(SYARIAH_DES)} saham • berlaku sejak {des_aktif[0]:%d-%m-%Y}")
     SYARIAH_CEK = sorted(set(SYARIAH_DES) | set(SYARIAH))
 
-    st.header("Pengaturan")
-    mode = st.radio("Saham yang ditampilkan",
-                    [f"JII ({len(SYARIAH)} saham)", "DES likuid (nilai transaksi terbesar)",
-                     "Pilih sendiri"])
-    if mode == "Pilih sendiri":
-        daftar = st.text_area("Kode saham (pisah koma)", "ANTM, BUMI, BRIS, TLKM")
-        diketik = [k.strip().upper() for k in daftar.split(",") if k.strip()]
-        ditolak = [k for k in diketik if k not in SYARIAH_CEK]
-        if ditolak:
-            st.error("Bukan syariah / tidak ada di DES: " + ", ".join(ditolak))
-        kode_list = [k for k in diketik if k in SYARIAH_CEK]
-    elif mode.startswith("DES"):
-        jumlah_likuid = st.slider("Jumlah saham teratas", 20, 150, 60, 10)
-        harga_min = st.number_input("Harga minimal (hindari saham gocap)", 50, 5000, 100, 50)
-        st.caption("Peringkat dari rata-rata nilai transaksi 20 hari, dihitung ulang tiap 12 jam. "
-                   "Mode Intraday: makin banyak saham makin lama dimuat (saran ≤ 40).")
-        kode_list = None          # diisi setelah data likuiditas dimuat
+    lanjutan = st.toggle("Tampilan lanjutan", value=bool(qp_int("lanjut", 0, 0, 1)),
+                         help="Mati = tampilan sederhana: setelan terkunci di hasil backtest "
+                              "terbaik, langsung berisi keputusan. Nyalakan untuk tabel "
+                              "lengkap, mode Intraday, dan Backtest.")
+    qp_set(lanjut=int(lanjutan))
+    if lanjutan:
+        st.header("Pengaturan")
+        mode = st.radio("Saham yang ditampilkan",
+                        [f"JII ({len(SYARIAH)} saham)", "DES likuid (nilai transaksi terbesar)",
+                         "Pilih sendiri"])
+        if mode == "Pilih sendiri":
+            daftar = st.text_area("Kode saham (pisah koma)", "ANTM, BUMI, BRIS, TLKM")
+            diketik = [k.strip().upper() for k in daftar.split(",") if k.strip()]
+            ditolak = [k for k in diketik if k not in SYARIAH_CEK]
+            if ditolak:
+                st.error("Bukan syariah / tidak ada di DES: " + ", ".join(ditolak))
+            kode_list = [k for k in diketik if k in SYARIAH_CEK]
+        elif mode.startswith("DES"):
+            jumlah_likuid = st.slider("Jumlah saham teratas", 20, 150, 60, 10)
+            harga_min = st.number_input("Harga minimal (hindari saham gocap)", 50, 5000, 100, 50)
+            st.caption("Peringkat dari rata-rata nilai transaksi 20 hari, dihitung ulang tiap 12 jam. "
+                       "Mode Intraday: makin banyak saham makin lama dimuat (saran ≤ 40).")
+            kode_list = None          # diisi setelah data likuiditas dimuat
+        else:
+            kode_list = SYARIAH
+        hanya_beli = st.checkbox("Tampilkan hanya sinyal BELI", value=False)
+        hindari_liar = st.checkbox(
+            "Hindari saham liar", value=True,
+            help="Saham yang pernah naik/turun >10% dalam sehari selama sebulan terakhir "
+                 "ditandai ⚠️ liar dan BELI diturunkan (Harian → PANTAU, Intraday → PANTAU).")
+        mode_analisa = st.radio("Mode analisa",
+                                ["Harian (swing)", "Intraday 15m (SahamAI)",
+                                 "Backtest Harian (3 tahun)", "Backtest Intraday (60 hari)"])
+        if mode_analisa in ("Harian (swing)", "Backtest Harian (3 tahun)"):
+            periode = st.selectbox("Periode data", ["6mo", "1y", "2y"], index=1)
+            atr_sl = st.slider("Jarak Stop Loss (x ATR)", 1.0, 3.0, 1.5, 0.1)
+            pakai_pullback = st.checkbox(
+                "Entry antre pullback + filter IHSG", value=True,
+                help="Hasil backtest JII 3 tahun: satu-satunya cara yang untung. Beli BUKAN di "
+                     "harga buka, tapi antre di harga penutupan − 0,5x ATR (berlaku 2 hari), dan "
+                     "hanya saat IHSG di atas EMA20.")
+            PILIHAN_ANTRE = ["Tunggu pantulan (terbaik di backtest)", "0,5x ATR di bawah penutupan",
+                     "1x ATR di bawah penutupan", "Di EMA20 (zona wajar bawah)"]
+            cara_antre = st.selectbox(
+                "Cara beli", PILIHAN_ANTRE, index=qp_int("antre2", 0, 0, 3),
+                help="Backtest DES likuid 3 tahun: 'Tunggu pantulan' terbaik (+1,9%/transaksi). "
+                     "Sinyal pertama = SIAP (jangan beli). Kalau dalam 3 hari harga turun ke zona "
+                     "pullback lalu ditutup hijau di atasnya, app memberi BELI: beli di harga buka "
+                     "besok paginya.")
+            qp_set(antre2=PILIHAN_ANTRE.index(cara_antre))
+            pantulan = cara_antre.startswith("Tunggu pantulan")
+            wajib_wajar = st.checkbox(
+                "Hanya BELI di harga wajar", value=bool(qp_int("wajar", 0, 0, 1)),
+                help="Harga wajar = paling jauh 1,5x ATR di atas EMA20. Kalau harga sudah lari "
+                     "lebih jauh (MAHAL), BELI diturunkan ke PANTAU sampai harga turun.")
+            qp_set(wajar=int(wajib_wajar))
+            rr1 = st.slider("Take Profit 1 (x risiko)", 1.0, 3.0, 1.0, 0.5,
+                            help="Info saja saat 'Tunggu pantulan' (backtest: jual semua di TP2).")
+            rr2 = st.slider("Take Profit 2 (x risiko)", 1.5, 5.0, 2.0, 0.5,
+                            help="Backtest terbaik: Tunggu pantulan + TP 2x risiko untuk semua lot.")
+            tt_pilihan = st.selectbox(
+                "Filter Trend Template (Minervini)",
+                ["Minimal 7 dari 8", "Wajib 8 dari 8", "Minimal 6 dari 8", "Mati"],
+                help="BELI hanya untuk saham yang trennya sudah kuat (MA50/150/200, "
+                     "posisi vs puncak & dasar 52 minggu, kekuatan relatif).")
+            tt_min = {"Minimal 7 dari 8": 7, "Wajib 8 dari 8": 8,
+                      "Minimal 6 dari 8": 6, "Mati": 0}[tt_pilihan]
+            if tt_min and periode == "6mo":
+                st.caption("Trend Template butuh ≥1 tahun data → periode otomatis 1y.")
+            maks_sl = st.slider(
+                "Maks jarak Stop Loss (%)", 4, 15, qp_int("maks_sl", 8, 4, 15), 1,
+                help="Saham dengan SL lebih jauh dari ini terlalu volatil: BELI "
+                     "diturunkan ke PANTAU agar rugi per transaksi tetap kecil.")
+            qp_set(maks_sl=maks_sl)
+        else:
+            risiko_pct = st.slider("Maks rugi per transaksi (% modal)", 0.5, 3.0, 1.0, 0.5)
     else:
-        kode_list = SYARIAH
-    hanya_beli = st.checkbox("Tampilkan hanya sinyal BELI", value=False)
-    hindari_liar = st.checkbox(
-        "Hindari saham liar", value=True,
-        help="Saham yang pernah naik/turun >10% dalam sehari selama sebulan terakhir "
-             "ditandai ⚠️ liar dan BELI diturunkan (Harian → PANTAU, Intraday → PANTAU).")
-    mode_analisa = st.radio("Mode analisa",
-                            ["Harian (swing)", "Intraday 15m (SahamAI)",
-                             "Backtest Harian (3 tahun)", "Backtest Intraday (60 hari)"])
-    if mode_analisa in ("Harian (swing)", "Backtest Harian (3 tahun)"):
-        periode = st.selectbox("Periode data", ["6mo", "1y", "2y"], index=1)
-        atr_sl = st.slider("Jarak Stop Loss (x ATR)", 1.0, 3.0, 1.5, 0.1)
-        pakai_pullback = st.checkbox(
-            "Entry antre pullback + filter IHSG", value=True,
-            help="Hasil backtest JII 3 tahun: satu-satunya cara yang untung. Beli BUKAN di "
-                 "harga buka, tapi antre di harga penutupan − 0,5x ATR (berlaku 2 hari), dan "
-                 "hanya saat IHSG di atas EMA20.")
-        PILIHAN_ANTRE = ["Tunggu pantulan (terbaik di backtest)", "0,5x ATR di bawah penutupan",
-                 "1x ATR di bawah penutupan", "Di EMA20 (zona wajar bawah)"]
-        cara_antre = st.selectbox(
-            "Cara beli", PILIHAN_ANTRE, index=qp_int("antre2", 0, 0, 3),
-            help="Backtest DES likuid 3 tahun: 'Tunggu pantulan' terbaik (+1,9%/transaksi). "
-                 "Sinyal pertama = SIAP (jangan beli). Kalau dalam 3 hari harga turun ke zona "
-                 "pullback lalu ditutup hijau di atasnya, app memberi BELI: beli di harga buka "
-                 "besok paginya.")
-        qp_set(antre2=PILIHAN_ANTRE.index(cara_antre))
-        pantulan = cara_antre.startswith("Tunggu pantulan")
-        wajib_wajar = st.checkbox(
-            "Hanya BELI di harga wajar", value=bool(qp_int("wajar", 0, 0, 1)),
-            help="Harga wajar = paling jauh 1,5x ATR di atas EMA20. Kalau harga sudah lari "
-                 "lebih jauh (MAHAL), BELI diturunkan ke PANTAU sampai harga turun.")
-        qp_set(wajar=int(wajib_wajar))
-        rr1 = st.slider("Take Profit 1 (x risiko)", 1.0, 3.0, 1.0, 0.5,
-                        help="Info saja saat 'Tunggu pantulan' (backtest: jual semua di TP2).")
-        rr2 = st.slider("Take Profit 2 (x risiko)", 1.5, 5.0, 2.0, 0.5,
-                        help="Backtest terbaik: Tunggu pantulan + TP 2x risiko untuk semua lot.")
-        tt_pilihan = st.selectbox(
-            "Filter Trend Template (Minervini)",
-            ["Minimal 7 dari 8", "Wajib 8 dari 8", "Minimal 6 dari 8", "Mati"],
-            help="BELI hanya untuk saham yang trennya sudah kuat (MA50/150/200, "
-                 "posisi vs puncak & dasar 52 minggu, kekuatan relatif).")
-        tt_min = {"Minimal 7 dari 8": 7, "Wajib 8 dari 8": 8,
-                  "Minimal 6 dari 8": 6, "Mati": 0}[tt_pilihan]
-        if tt_min and periode == "6mo":
-            st.caption("Trend Template butuh ≥1 tahun data → periode otomatis 1y.")
-        maks_sl = st.slider(
-            "Maks jarak Stop Loss (%)", 4, 15, qp_int("maks_sl", 8, 4, 15), 1,
-            help="Saham dengan SL lebih jauh dari ini terlalu volatil: BELI "
-                 "diturunkan ke PANTAU agar rugi per transaksi tetap kecil.")
-        qp_set(maks_sl=maks_sl)
-    else:
-        risiko_pct = st.slider("Maks rugi per transaksi (% modal)", 0.5, 3.0, 1.0, 0.5)
+        # Setelan terkunci = kombinasi terbaik backtest Harian (DES likuid, 9 Des 2026)
+        mode, jumlah_likuid, harga_min = "DES likuid", 60, 100
+        kode_list = None
+        hanya_beli, hindari_liar = False, True
+        mode_analisa, periode, atr_sl = "Harian (swing)", "1y", 1.5
+        pakai_pullback, cara_antre, pantulan = True, "Tunggu pantulan", True
+        wajib_wajar, rr1, rr2, tt_min, maks_sl = False, 1.0, 2.0, 7, 8
+        st.caption("Tampilan sederhana: 60 saham DES paling likuid • cara beli 'tunggu "
+                   "pantulan' + IHSG di atas EMA20 • TP 2x risiko (hasil backtest terbaik).")
 
     st.header("💰 Manajemen Modal")
     BATAS = 10_000_000_000
@@ -198,13 +214,20 @@ with st.sidebar:
                             qp_int("modal", 5_000_000, 500_000, BATAS), 100_000, format="%d")
     kas = st.number_input("Kas tersedia sekarang (Rp)", 0, BATAS,
                           qp_int("kas", 1_500_000, 0, BATAS), 100_000, format="%d")
-    cadangan = st.slider("Kas cadangan minimal (% modal)", 0, 50, qp_int("cad", 15, 0, 50), 5)
-    maks_saham = st.slider("Maksimal per saham (% modal)", 10, 100,
-                           qp_int("maks", 40, 10, 100), 5)
-    maks_posisi = int(st.number_input("Maksimal jumlah posisi", 1, 10,
-                                      qp_int("npos", 3, 1, 10), 1))
-    jumlah_posisi = int(st.number_input("Saham yang sedang dipegang (jumlah)", 0, 20,
-                                        qp_int("pegang", 0, 0, 20), 1))
+    if lanjutan:
+        cadangan = st.slider("Kas cadangan minimal (% modal)", 0, 50, qp_int("cad", 15, 0, 50), 5)
+        maks_saham = st.slider("Maksimal per saham (% modal)", 10, 100,
+                               qp_int("maks", 40, 10, 100), 5)
+        maks_posisi = int(st.number_input("Maksimal jumlah posisi", 1, 10,
+                                          qp_int("npos", 3, 1, 10), 1))
+        jumlah_posisi = int(st.number_input("Saham yang sedang dipegang (jumlah)", 0, 20,
+                                            qp_int("pegang", 0, 0, 20), 1))
+    else:
+        cadangan, maks_saham, maks_posisi = 15, 25, 3
+        jumlah_posisi = int(st.number_input("Saham yang sedang dipegang (jumlah)", 0, 20,
+                                            qp_int("pegang", 0, 0, 20), 1))
+        st.caption("Terkunci: cadangan kas 15%, maks 25% modal per saham (masa uji 10 "
+                   "transaksi pertama), maks 3 posisi, rugi maks ±1% modal per transaksi.")
     with st.expander("🛑 Rem darurat"):
         puncak = st.number_input("Modal tertinggi yang pernah dicapai (Rp)", 0, BATAS,
                                  qp_int("puncak", modal, 0, BATAS), 100_000, format="%d")
@@ -645,6 +668,79 @@ tabel = pd.DataFrame(baris)
 tabel["_u"] = tabel["Sinyal"].map({"BELI": 0, "SIAP": 1, "PANTAU": 2}).fillna(3)
 tabel = tabel.sort_values(["_u", "_tt", "Skor"], ascending=[True, False, False])
 tabel = tabel.drop(columns=["_u", "_tt"])
+
+# ================= TAMPILAN SEDERHANA: langsung keputusan =================
+if not lanjutan:
+    from zoneinfo import ZoneInfo  # noqa: E402
+    import math  # noqa: E402
+    WIB_ = ZoneInfo("Asia/Jakarta")
+    sekarang = dt.datetime.now(WIB_)
+    tgl_d = max(r["df"].index[-1] for r in hasil.values()).date()
+    HARI_ = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
+    sementara = (tgl_d == sekarang.date() and sekarang.weekday() < 5
+                 and dt.time(9, 0) <= sekarang.time() < dt.time(16, 15))
+
+    st.header("Keputusan malam ini")
+    st.caption(f"Data penutupan {HARI_[tgl_d.weekday()]} {tgl_d:%d-%m-%Y}"
+               + (" (SEMENTARA — bursa masih buka, keputusan final setelah 16:15)"
+                  if sementara else ""))
+    if rem_aktif:
+        st.error("🛑 Rem darurat aktif: istirahat dulu, jangan buka posisi baru.")
+
+    beli_df = tabel[tabel["Sinyal"] == "BELI"]
+    siap_df = tabel[tabel["Sinyal"] == "SIAP"]
+
+    if posisi_penuh:
+        st.warning(f"Posisi sudah penuh ({jumlah_posisi}/{maks_posisi}): jangan beli saham baru. "
+                   "Biarkan Auto Order SL/TP yang sudah terpasang bekerja.")
+    elif beli_df.empty:
+        st.success("✅ Tidak ada BELI malam ini — tidak perlu pasang order beli apa pun.")
+    else:
+        st.subheader(f"🟢 BELI besok pagi ({len(beli_df)})")
+        for _, b_ in beli_df.iterrows():
+            kd = b_["Kode"]
+            harga_b, sl_b, tp_b = float(b_["Harga"]), float(b_["Stop Loss"]), float(b_["TP2"])
+            rugi_lot = (harga_b - sl_b) * 100 + harga_b * 100 * 0.004
+            lot_r = math.floor(modal * 0.01 / rugi_lot) if rugi_lot > 0 else 0
+            jatah = min(dana, modal * maks_saham / 100)
+            lot_d = math.floor(jatah / (harga_b * 100 * 1.0015))
+            lot = max(0, min(lot_r, lot_d))
+            batas_jual = np.busday_offset(np.datetime64(tgl_d), 10, roll="forward")
+            batas_jual = pd.Timestamp(batas_jual).date()
+            with st.container(border=True):
+                st.markdown(f"### {kd}  ·  beli di harga BUKA besok (±{harga_b:,.0f})")
+                if lot <= 0:
+                    st.warning("Dana/risiko tidak cukup untuk 1 lot — lewati saham ini.")
+                    continue
+                untung = (tp_b * 0.9975 - harga_b * 1.0015) * 100 * lot
+                rugi = (harga_b * 1.0015 - sl_b * 0.9975) * 100 * lot
+                k1, k2, k3 = st.columns(3)
+                k1.metric("Beli", f"{lot} lot", f"≈Rp{harga_b * 100 * lot:,.0f}", delta_color="off")
+                k2.metric("Stop Loss", f"{sl_b:,.0f}", f"rugi maks ≈Rp{rugi:,.0f}", delta_color="inverse")
+                k3.metric("Take Profit", f"{tp_b:,.0f}", f"untung ≈Rp{untung:,.0f}")
+                st.code(f"{kd}  BELI {lot} lot di harga pembukaan besok\n"
+                        f"   Setelah match → Auto Order:\n"
+                        f"   SL  {sl_b:,.0f}  ({lot} lot)\n"
+                        f"   TP  {tp_b:,.0f}  ({lot} lot)\n"
+                        f"   Belum kena sampai {batas_jual:%d-%m-%Y} → jual", language=None)
+                if "⚠️ tambang" in str(b_.get("Catatan", "")):
+                    st.caption("⚠️ Saham tambang: gerak bisa tajam, disiplin SL.")
+        st.caption("Kalau harga buka besok sudah DI ATAS TP atau DI BAWAH SL, batalkan "
+                   "(jangan beli).")
+
+    if not siap_df.empty:
+        with st.expander(f"🔵 Calon BELI berikutnya ({len(siap_df)}) — belum perlu tindakan"):
+            for _, b_ in siap_df.iterrows():
+                st.markdown(f"**{b_['Kode']}** — tunggu harga turun ke ≤{b_['Antre Beli']:,.0f} "
+                            "lalu ditutup hijau. Kalau terjadi, besok malam muncul BELI di sini.")
+
+    st.divider()
+    st.markdown("**Saham yang sudah Anda pegang:** cukup pastikan Auto Order SL & TP masih "
+                "terpasang. Tidak perlu dipantau setiap jam.")
+    st.caption("Setelah membeli, ubah *Saham yang sedang dipegang* di sidebar (ikon » di "
+               "kiri atas). Tabel lengkap, Intraday & Backtest: nyalakan *Tampilan lanjutan*. "
+               "Bukan ajakan jual/beli; selalu cek ulang sebelum transaksi.")
+    st.stop()
 if hanya_beli:
     tabel = tabel[tabel["Sinyal"] == "BELI"]
     if tabel.empty:
