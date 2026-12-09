@@ -19,7 +19,7 @@ for _m in ("sinyal", "trend", "intraday", "backtest", "backtest_intraday"):
         importlib.reload(sys.modules[_m])
 
 from sinyal import ambil_banyak, analisa, baca_daftar_syariah
-from backtest import MAKS_REGANG  # noqa: E402
+from backtest import MAKS_REGANG, cek_pantulan  # noqa: E402
 from trend import LIAR_BATAS, RS_MIN, gerak_liar, rs_rank, skor_tt, trend_template
 
 st.set_page_config(page_title="Dashboard Sinyal Saham Syariah", page_icon="📈", layout="wide")
@@ -156,23 +156,25 @@ with st.sidebar:
             help="Hasil backtest JII 3 tahun: satu-satunya cara yang untung. Beli BUKAN di "
                  "harga buka, tapi antre di harga penutupan − 0,5x ATR (berlaku 2 hari), dan "
                  "hanya saat IHSG di atas EMA20.")
+        PILIHAN_ANTRE = ["Tunggu pantulan (terbaik di backtest)", "0,5x ATR di bawah penutupan",
+                 "1x ATR di bawah penutupan", "Di EMA20 (zona wajar bawah)"]
         cara_antre = st.selectbox(
-            "Harga antre beli", ["0,5x ATR di bawah penutupan", "1x ATR di bawah penutupan",
-                                 "Di EMA20 (zona wajar bawah)"],
-            index=qp_int("antre", 0, 0, 2),
-            help="Makin dalam, makin murah harga belinya tapi makin jarang match. "
-                 "Bandingkan hasilnya di mode Backtest Harian.")
-        qp_set(antre=["0,5x ATR di bawah penutupan", "1x ATR di bawah penutupan",
-                      "Di EMA20 (zona wajar bawah)"].index(cara_antre))
+            "Cara beli", PILIHAN_ANTRE, index=qp_int("antre2", 0, 0, 3),
+            help="Backtest DES likuid 3 tahun: 'Tunggu pantulan' terbaik (+1,9%/transaksi). "
+                 "Sinyal pertama = SIAP (jangan beli). Kalau dalam 3 hari harga turun ke zona "
+                 "pullback lalu ditutup hijau di atasnya, app memberi BELI: beli di harga buka "
+                 "besok paginya.")
+        qp_set(antre2=PILIHAN_ANTRE.index(cara_antre))
+        pantulan = cara_antre.startswith("Tunggu pantulan")
         wajib_wajar = st.checkbox(
             "Hanya BELI di harga wajar", value=bool(qp_int("wajar", 0, 0, 1)),
             help="Harga wajar = paling jauh 1,5x ATR di atas EMA20. Kalau harga sudah lari "
                  "lebih jauh (MAHAL), BELI diturunkan ke PANTAU sampai harga turun.")
         qp_set(wajar=int(wajib_wajar))
         rr1 = st.slider("Take Profit 1 (x risiko)", 1.0, 3.0, 1.0, 0.5,
-                        help="Backtest: jual separuh di TP1 1x risiko.")
+                        help="Info saja saat 'Tunggu pantulan' (backtest: jual semua di TP2).")
         rr2 = st.slider("Take Profit 2 (x risiko)", 1.5, 5.0, 2.0, 0.5,
-                        help="Backtest: sisa di TP2 2x risiko.")
+                        help="Backtest terbaik: Tunggu pantulan + TP 2x risiko untuk semua lot.")
         tt_pilihan = st.selectbox(
             "Filter Trend Template (Minervini)",
             ["Minimal 7 dari 8", "Wajib 8 dari 8", "Minimal 6 dari 8", "Mati"],
@@ -603,6 +605,23 @@ for kode, r in hasil.items():
     if pakai_pullback and r["sinyal"] == "BELI" and ihsg_lemah:
         r["sinyal"] = "PANTAU"
         catatan.append("IHSG di bawah EMA20")
+    if pakai_pullback and pantulan:
+        if r["sinyal"] == "BELI":
+            r["sinyal"] = "SIAP"
+            catatan.insert(0, f"JANGAN beli dulu: tunggu harga turun ke ≤{r['entry']:,.0f} lalu "
+                              "ditutup hijau di atasnya (1–3 hari ke depan)")
+        p = cek_pantulan(r["df"], atr_sl, tt_min, maks_sl, hindari_liar)
+        if p and not ihsg_lemah:
+            risiko_p = r["harga"] - p["sl"]
+            if risiko_p > 0 and risiko_p / r["harga"] * 100 <= maks_sl:
+                r["sinyal"] = "BELI"
+                r["entry"], r["stop_loss"] = r["harga"], p["sl"]
+                r["tp1"] = bulatkan(r["harga"] + rr1 * risiko_p, ke_bawah=False)
+                r["tp2"] = bulatkan(r["harga"] + rr2 * risiko_p, ke_bawah=False)
+                r["risiko_%"] = round(risiko_p / r["harga"] * 100, 2)
+                catatan = [c for c in catatan if not c.startswith(("JANGAN", "tren", "volume"))]
+                catatan.insert(0, f"PANTULAN terkonfirmasi (sinyal {p['tgl']:%d-%m}): beli di "
+                                  "harga BUKA besok, SL & TP dari kolom ini")
     turun = [c for c in catatan if c.startswith(("tren", "data <", "SL terlalu", "saham liar",
                                                   "IHSG", "harga MAHAL"))]
     if kode in TAMBANG:
@@ -623,7 +642,7 @@ if not baris:
     st.stop()
 
 tabel = pd.DataFrame(baris)
-tabel["_u"] = tabel["Sinyal"].map({"BELI": 0, "PANTAU": 1}).fillna(2)
+tabel["_u"] = tabel["Sinyal"].map({"BELI": 0, "SIAP": 1, "PANTAU": 2}).fillna(3)
 tabel = tabel.sort_values(["_u", "_tt", "Skor"], ascending=[True, False, False])
 tabel = tabel.drop(columns=["_u", "_tt"])
 if hanya_beli:
@@ -635,6 +654,7 @@ if hanya_beli:
 
 def warna(v):
     return {"BELI": "background-color:#1b5e20;color:white",
+            "SIAP": "background-color:#1565c0;color:white",
             "PANTAU": "background-color:#f9a825;color:black",
             "JUAL": "background-color:#b71c1c;color:white"}.get(v, "")
 
@@ -684,9 +704,14 @@ st.caption("BELI = skor ≥3 + volume ≥ rata-rata"
            "Risiko % = jarak Antre Beli ke Stop Loss • **Harga Wajar**: Wajar = harga di dalam "
            "*Zona Wajar* (EMA20 s/d EMA20 + 1,5x ATR); MAHAL = sudah lari terlalu jauh, rawan "
            "turun lagi setelah dibeli — tunggu masuk zona wajar"
-           + (" • **Cara pakai BELI:** pasang antrean beli di harga *Antre Beli* (berlaku 2 hari "
-              "bursa, kalau tidak match batalkan, jangan kejar). Setelah match: Auto Order SL, "
-              "jual separuh di TP1, lalu naikkan SL sisa ke harga beli + biaya, sisa di TP2."
+           + ((" • **SIAP** = sinyal baru, JANGAN beli dulu; tunggu harga turun ke *Antre Beli* "
+               "lalu ditutup hijau di atasnya • **BELI** = pantulan sudah terjadi hari ini: beli "
+               "di harga BUKA besok pagi, lalu Auto Order SL (Stop Loss) dan TP2 untuk semua lot "
+               "(backtest terbaik: TP 2x risiko). Belum kena dalam 10 hari bursa → jual.")
+              if pakai_pullback and pantulan else
+              (" • **Cara pakai BELI:** pasang antrean beli di harga *Antre Beli* (berlaku 2 hari "
+               "bursa, kalau tidak match batalkan, jangan kejar). Setelah match: Auto Order SL, "
+               "jual separuh di TP1, lalu naikkan SL sisa ke harga beli + biaya, sisa di TP2.")
               if pakai_pullback else ""))
 
 # ---------- Detail per saham ----------

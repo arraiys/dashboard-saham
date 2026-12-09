@@ -269,3 +269,31 @@ def jalankan(data, atr_sl=1.5, tt_min=7, maks_sl=8, hindari_liar=True, ihsg_df=N
             peta.setdefault(m_nama, {})[s_nama] = r.get("Rata-rata %", np.nan)
             jumlah.setdefault(m_nama, {})[s_nama] = r.get("Transaksi", 0)
     return pd.DataFrame(peta).T, pd.DataFrame(jumlah).T, semua, len(sinyal)
+
+
+def cek_pantulan(df, atr_sl=1.5, tt_min=7, maks_sl=8, hindari_liar=True, mundur=3, m_atr=0.5):
+    """Apakah HARI TERAKHIR adalah hari 'pantulan' dari sinyal BELI 1–3 hari sebelumnya?
+    Pantulan = low menyentuh zona (close sinyal − 0,5x ATR) lalu ditutup hijau di atas zona,
+    tanpa menyentuh SL sejak sinyal. Kalau ya, kembalikan {tgl sinyal, sl}; kalau tidak, None.
+    Aturan ini sama persis dengan cara masuk 'tunggu pantulan' di backtest."""
+    try:
+        d = sinyal_historis(df, atr_sl, tt_min, maks_sl, hindari_liar)
+    except Exception:
+        return None
+    o, l, c = (d[k].to_numpy(float) for k in ("Open", "Low", "Close"))
+    atr, sl, beli = d["ATR"].to_numpy(float), d["sl"].to_numpy(float), d["beli"].to_numpy(bool)
+    k = len(d) - 1
+    for i in range(k - 1, max(-1, k - 1 - mundur), -1):
+        if not beli[i]:
+            continue
+        batas = c[i] - m_atr * atr[i]
+        if np.nanmin(l[i + 1:k + 1]) <= sl[i]:
+            return None
+        # pantulan harus terjadi PERTAMA KALI hari ini (bukan sudah terjadi kemarin)
+        for j in range(i + 1, k):
+            if l[j] <= batas and c[j] > batas and c[j] > o[j]:
+                return None
+        if l[k] <= batas and c[k] > batas and c[k] > o[k]:
+            return {"tgl": d.index[i], "sl": float(sl[i])}
+        return None
+    return None
