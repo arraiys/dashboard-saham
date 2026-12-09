@@ -2,6 +2,7 @@
 app.py — Dashboard Sinyal Saham
 Jalankan:  streamlit run app.py
 """
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -18,6 +19,7 @@ for _m in ("sinyal", "trend", "intraday", "backtest", "backtest_intraday"):
         importlib.reload(sys.modules[_m])
 
 from sinyal import ambil_banyak, analisa, baca_daftar_syariah
+from backtest import MAKS_REGANG  # noqa: E402
 from trend import LIAR_BATAS, RS_MIN, gerak_liar, rs_rank, skor_tt, trend_template
 
 st.set_page_config(page_title="Dashboard Sinyal Saham Syariah", page_icon="📈", layout="wide")
@@ -154,6 +156,19 @@ with st.sidebar:
             help="Hasil backtest JII 3 tahun: satu-satunya cara yang untung. Beli BUKAN di "
                  "harga buka, tapi antre di harga penutupan − 0,5x ATR (berlaku 2 hari), dan "
                  "hanya saat IHSG di atas EMA20.")
+        cara_antre = st.selectbox(
+            "Harga antre beli", ["0,5x ATR di bawah penutupan", "1x ATR di bawah penutupan",
+                                 "Di EMA20 (zona wajar bawah)"],
+            index=qp_int("antre", 0, 0, 2),
+            help="Makin dalam, makin murah harga belinya tapi makin jarang match. "
+                 "Bandingkan hasilnya di mode Backtest Harian.")
+        qp_set(antre=["0,5x ATR di bawah penutupan", "1x ATR di bawah penutupan",
+                      "Di EMA20 (zona wajar bawah)"].index(cara_antre))
+        wajib_wajar = st.checkbox(
+            "Hanya BELI di harga wajar", value=bool(qp_int("wajar", 0, 0, 1)),
+            help="Harga wajar = paling jauh 1,5x ATR di atas EMA20. Kalau harga sudah lari "
+                 "lebih jauh (MAHAL), BELI diturunkan ke PANTAU sampai harga turun.")
+        qp_set(wajar=int(wajib_wajar))
         rr1 = st.slider("Take Profit 1 (x risiko)", 1.0, 3.0, 1.0, 0.5,
                         help="Backtest: jual separuh di TP1 1x risiko.")
         rr2 = st.slider("Take Profit 2 (x risiko)", 1.5, 5.0, 2.0, 0.5,
@@ -363,6 +378,14 @@ if mode_analisa.startswith("Backtest"):
                 "kolom = cara ambil untung). Hijau = untung.")
     st.dataframe(peta.style.map(warna_hasil).format("{:+.2f}%", na_rep="-"),
                  use_container_width=True)
+    mae = pd.DataFrame({m: {s_: semua[(m, s_)][0].get("Turun setelah beli %", np.nan)
+                             for s_ in peta.columns} for m in peta.index}).T
+    if harian_bt:
+        with st.expander("Rata-rata harga TURUN DULU setelah beli (makin kecil makin nyaman)"):
+            st.dataframe(mae.style.format("{:+.2f}%", na_rep="-"), use_container_width=True)
+            st.caption("Contoh −2,5% = setelah dibeli, harga rata-rata sempat turun 2,5% di "
+                       "bawah harga beli sebelum keluar di TP/SL. Turun dulu itu NORMAL selama "
+                       "belum menyentuh SL.")
     with st.expander("Jumlah transaksi per kombinasi"):
         st.dataframe(jumlah, use_container_width=True)
     st.caption(f"Kombinasi dengan <{MIN_TR} transaksi belum bisa dipercaya. Hasil masa lalu bukan "
@@ -380,7 +403,10 @@ if mode_analisa.startswith("Backtest"):
         k[1].metric("Menang", f"{r['Menang %']:.0f}%")
         k[2].metric("Rata-rata bersih", f"{r['Rata-rata %']:+.2f}%")
         k[3].metric("Profit factor", f"{r['Profit factor']:.2f}")
-        st.caption(f"Rata menang {r['Rata menang %']:+.2f}% • rata kalah {r['Rata kalah %']:+.2f}% "
+        st.caption(f"Setelah beli harga rata-rata turun dulu {r.get('Turun setelah beli %', 0):+.2f}% "
+                   f"(transaksi yang akhirnya UNTUNG pun turun dulu "
+                   f"{r.get('Turun dulu (yang untung) %', 0):+.2f}%) • "
+                   f"Rata menang {r['Rata menang %']:+.2f}% • rata kalah {r['Rata kalah %']:+.2f}% "
                    f"• rugi terbesar {r['Rugi terbesar %']:+.1f}%"
                    + (f" • tahan rata-rata {r['Hari tahan']:.1f} hari" if harian_bt else ""))
         per_saham = (tr.groupby("Kode")["Hasil %"].agg(["count", "mean", "sum"])
@@ -522,9 +548,20 @@ if pakai_pullback:
     except Exception as e:
         st.warning(f"IHSG gagal diambil ({e}); filter IHSG dilewati.")
 for kode, r in hasil.items():
+    atr_akhir = float(r["df"]["ATR"].iloc[-1])
+    ema20 = float(r["df"]["Close"].ewm(span=20, adjust=False).mean().iloc[-1])
+    regang = (r["harga"] - ema20) / atr_akhir if atr_akhir else 0.0
+    r["ema20"], r["regang"] = ema20, regang
+    r["zona_wajar"] = f"{bulatkan(ema20):,.0f}–{bulatkan(ema20 + MAKS_REGANG * atr_akhir):,.0f}"
+    r["posisi_harga"] = ("MAHAL" if regang > MAKS_REGANG else
+                         "Wajar" if regang >= 0 else "Di bawah EMA20")
     if pakai_pullback:
-        atr_akhir = float(r["df"]["ATR"].iloc[-1])
-        antre = bulatkan(r["harga"] - 0.5 * atr_akhir)
+        if cara_antre.startswith("1x"):
+            antre = bulatkan(r["harga"] - 1.0 * atr_akhir)
+        elif cara_antre.startswith("Di EMA20"):
+            antre = bulatkan(min(r["harga"] - 0.5 * atr_akhir, ema20))
+        else:
+            antre = bulatkan(r["harga"] - 0.5 * atr_akhir)
         risiko = antre - r["stop_loss"]
         r["entry"] = antre
         if risiko > 0:
@@ -559,11 +596,15 @@ for kode, r in hasil.items():
     if pakai_pullback and r["sinyal"] == "BELI" and r["entry"] <= r["stop_loss"]:
         r["sinyal"] = "PANTAU"
         catatan.append("SL terlalu dekat dengan harga antre")
+    if wajib_wajar and r["sinyal"] == "BELI" and r["regang"] > MAKS_REGANG:
+        r["sinyal"] = "PANTAU"
+        catatan.append(f"harga MAHAL ({r['regang']:.1f}x ATR di atas EMA20), tunggu turun ke "
+                       f"zona wajar {r['zona_wajar']}")
     if pakai_pullback and r["sinyal"] == "BELI" and ihsg_lemah:
         r["sinyal"] = "PANTAU"
         catatan.append("IHSG di bawah EMA20")
     turun = [c for c in catatan if c.startswith(("tren", "data <", "SL terlalu", "saham liar",
-                                                  "IHSG"))]
+                                                  "IHSG", "harga MAHAL"))]
     if kode in TAMBANG:
         catatan.append("⚠️ tambang")
     for c in turun:
@@ -572,6 +613,7 @@ for kode, r in hasil.items():
         "Kode": kode, "Harga": int(r["harga"]), "Sinyal": r["sinyal"],
         "Skor": r["skor"], "TT": f"{nilai_tt}/8" if tt["cukup"] else "-",
         "RS": rs, "RSI": r["RSI"], "Vol x": r["VolRasio"],
+        "Harga Wajar": r["posisi_harga"], "Zona Wajar": r["zona_wajar"],
         "Antre Beli": int(r["entry"]), "Stop Loss": int(r["stop_loss"]), "TP1": int(r["tp1"]),
         "TP2": int(r["tp2"]), "Risiko %": r["risiko_%"],
         "Catatan": ", ".join(catatan), "_tt": nilai_tt,
@@ -621,7 +663,13 @@ if sesi_jalan:
                "setelah 16:15 WIB — pakai malam hari untuk pasang order.")
 if tgl_data < hari_bursa_terakhir:
     st.warning("Data belum terbaru (mungkin hari libur bursa atau Yahoo terlambat).")
+def warna_wajar(v):
+    return ("color:#e53935;font-weight:bold" if v == "MAHAL" else
+            "color:#43a047;font-weight:bold" if v == "Wajar" else "color:#9e9e9e")
+
+
 gaya = (tabel.style.map(warna, subset=["Sinyal"])
+        .map(warna_wajar, subset=["Harga Wajar"])
         .map(warna_vol, subset=["Vol x"])
         .format({"Harga": "{:,.0f}", "Antre Beli": "{:,.0f}", "Stop Loss": "{:,.0f}", "TP1": "{:,.0f}",
                  "TP2": "{:,.0f}", "RSI": "{:.1f}", "Vol x": "{:.2f}x",
@@ -633,7 +681,9 @@ st.caption("BELI = skor ≥3 + volume ≥ rata-rata"
            + " • PANTAU = teknikal bagus tapi volume sepi / tren belum kuat / terlalu volatil • "
            "TT = syarat Trend Template yang lolos • RS = kekuatan relatif 1–99 "
            f"dibanding saham lain di daftar (≥{RS_MIN} = kuat) • "
-           "Risiko % = jarak Antre Beli ke Stop Loss"
+           "Risiko % = jarak Antre Beli ke Stop Loss • **Harga Wajar**: Wajar = harga di dalam "
+           "*Zona Wajar* (EMA20 s/d EMA20 + 1,5x ATR); MAHAL = sudah lari terlalu jauh, rawan "
+           "turun lagi setelah dibeli — tunggu masuk zona wajar"
            + (" • **Cara pakai BELI:** pasang antrean beli di harga *Antre Beli* (berlaku 2 hari "
               "bursa, kalau tidak match batalkan, jangan kejar). Setelah match: Auto Order SL, "
               "jual separuh di TP1, lalu naikkan SL sisa ke harga beli + biaya, sisa di TP2."

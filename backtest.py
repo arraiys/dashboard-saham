@@ -29,7 +29,12 @@ CARA_MASUK = {
     "Open besok, tanpa kejar (naik ≤4%)": ("open_nokejar", 4.0),
     "Open besok + IHSG di atas EMA20": ("open_ihsg", None),
     "Pullback 0,5x ATR + IHSG di atas EMA20": ("limit_ihsg", 0.5),
+    "Pullback 1x ATR + IHSG": ("limit_ihsg", 1.0),
+    "Antre di EMA20 + IHSG": ("ema20_ihsg", 0.5),
+    "Pullback 0,5x ATR + tunggu pantulan + IHSG": ("pantul_ihsg", 0.5),
+    "Pullback 0,5x ATR + IHSG + harga wajar (≤1,5 ATR di atas EMA20)": ("limit_ihsg_wajar", 0.5),
 }
+MAKS_REGANG = 1.5       # "harga wajar": maksimal 1,5x ATR di atas EMA20
 LIMIT_HARI = 2          # antrean beli berlaku 2 hari bursa
 
 STRATEGI = {
@@ -59,6 +64,8 @@ def sinyal_historis(df, atr_sl=1.5, tt_min=7, maks_sl=8, hindari_liar=True):
     """Kembalikan DataFrame indikator + kolom 'beli' (bool) dan 'sl' per hari."""
     d = hitung_indikator(df.astype(float))
     c = d["Close"]
+    d["EMA20"] = c.ewm(span=20, adjust=False).mean()
+    d["regang"] = (c - d["EMA20"]) / d["ATR"]          # jarak harga dari EMA20 (dalam ATR)
     naik = c > c.shift(1)
     skor = (np.where(d["EMA9"] > d["EMA21"], 1, -1)
             + np.where(c > d["EMA50"], 1, -1)
@@ -123,8 +130,13 @@ def uji_saham(kode, d, jenis, nilai, masuk_jenis="open", masuk_nilai=None, ihsg_
     atr = d["ATR"].to_numpy(float)
     idx = d.index
     n, hasil, bebas_mulai = len(d), [], 0
-    if masuk_jenis.endswith("_ihsg") and ihsg_ok is not None:
-        beli = beli & ihsg_ok.reindex(idx).ffill().fillna(False).to_numpy(bool)
+    ema20 = d["EMA20"].to_numpy(float)
+    if "_wajar" in masuk_jenis:
+        beli = beli & (d["regang"].to_numpy(float) <= MAKS_REGANG)
+        masuk_jenis = masuk_jenis.replace("_wajar", "")
+    if "_ihsg" in masuk_jenis:
+        if ihsg_ok is not None:
+            beli = beli & ihsg_ok.reindex(idx).ffill().fillna(False).to_numpy(bool)
         masuk_jenis = masuk_jenis.replace("_ihsg", "")
     if masuk_jenis == "open_nokejar":
         naik = np.r_[np.nan, c[1:] / c[:-1] - 1] * 100
@@ -136,8 +148,25 @@ def uji_saham(kode, d, jenis, nilai, masuk_jenis="open", masuk_nilai=None, ihsg_
         stop = sl[i]
         if masuk_jenis == "open":
             e, masuk, di_open = i + 1, o[i + 1], True
+        elif masuk_jenis == "pantul":
+            # tunggu harga menyentuh zona pullback lalu ditutup kembali di atasnya (candle hijau),
+            # baru beli di harga buka besoknya
+            batas = c[i] - masuk_nilai * atr[i]
+            e = None
+            for k in range(i + 1, min(i + 1 + LIMIT_HARI + 1, n - 1)):
+                if l[k] <= stop:
+                    break                           # setup gagal sebelum ada pantulan
+                if l[k] <= batas and c[k] > batas and c[k] > o[k]:
+                    e = k + 1
+                    break
+            if e is None:
+                continue
+            masuk, di_open = o[e], True
         else:
-            batas = _bawah(c[i] - masuk_nilai * atr[i])
+            if masuk_jenis == "ema20":
+                batas = _bawah(min(c[i] - masuk_nilai * atr[i], ema20[i]))
+            else:
+                batas = _bawah(c[i] - masuk_nilai * atr[i])
             e, masuk, di_open = _isi_limit(o, l, i, batas, n)
             if e is None:
                 continue                            # antrean tidak match: tidak jadi beli
@@ -151,6 +180,7 @@ def uji_saham(kode, d, jenis, nilai, masuk_jenis="open", masuk_nilai=None, ihsg_
             if l[e] <= stop:
                 hasil.append({"Kode": kode, "Tgl beli": idx[e].date(), "Beli": masuk,
                               "Jual": stop, "Hari": 1, "Keluar": "SL",
+                              "Turun maks %": (stop / masuk - 1) * 100,
                               "Hasil %": ((stop * (1 - FEE_JUAL)) / (masuk * (1 + FEE_BELI)) - 1) * 100})
                 bebas_mulai = e + 1
                 continue
@@ -175,8 +205,10 @@ def uji_saham(kode, d, jenis, nilai, masuk_jenis="open", masuk_nilai=None, ihsg_
             target = _atas(masuk * (1 + nilai)) if jenis == "persen" else _atas(masuk + nilai * r)
             j_akhir, jual, ket = _keluar(o, h, l, c, mulai, stop, target, akhir)
         bersih = (jual * (1 - FEE_JUAL)) / (masuk * (1 + FEE_BELI)) - 1
+        terendah = max(float(l[e:j_akhir + 1].min()), stop)
         hasil.append({"Kode": kode, "Tgl beli": idx[e].date(), "Beli": masuk,
                       "Jual": round(jual, 1), "Hasil %": bersih * 100,
+                      "Turun maks %": (terendah / masuk - 1) * 100,
                       "Hari": j_akhir - e + 1, "Keluar": ket})
         bebas_mulai = j_akhir + 1
     return hasil
@@ -187,7 +219,10 @@ def _ringkas(nama, tr):
         return {"Strategi": nama, "Transaksi": 0}
     x = np.array([t["Hasil %"] for t in tr])
     menang, kalah = x[x > 0], x[x <= 0]
+    mae = np.array([t.get("Turun maks %", np.nan) for t in tr])
     return {
+        "Turun setelah beli %": np.nanmean(mae),
+        "Turun dulu (yang untung) %": np.nanmean(mae[x > 0]) if len(menang) else np.nan,
         "Strategi": nama,
         "Transaksi": len(x),
         "Menang %": len(menang) / len(x) * 100,
