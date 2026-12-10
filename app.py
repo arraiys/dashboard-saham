@@ -728,6 +728,17 @@ if not lanjutan:
         st.caption("Kalau harga buka besok sudah DI ATAS TP atau DI BAWAH SL, batalkan "
                    "(jangan beli).")
 
+    tunggu_ihsg = tabel[tabel["Catatan"].astype(str).str.contains("IHSG di bawah EMA20")]
+    if not tunggu_ihsg.empty:
+        with st.expander(f"⏸️ Menunggu IHSG pulih ({len(tunggu_ihsg)}) — sinyal bagus, tapi "
+                         "ditahan karena pasar lemah"):
+            st.caption("Saham ini lolos semua syarat lain. Begitu IHSG ditutup di atas EMA20, "
+                       "saham ini kembali dinilai (SIAP → BELI setelah pantulan). Jangan dibeli "
+                       "sekarang.")
+            for _, b_ in tunggu_ihsg.iterrows():
+                st.markdown(f"**{b_['Kode']}** — harga {b_['Harga']:,.0f} • zona tunggu "
+                            f"≤{b_['Antre Beli']:,.0f} • SL {b_['Stop Loss']:,.0f}")
+
     if not siap_df.empty:
         with st.expander(f"🔵 Calon BELI berikutnya ({len(siap_df)}) — belum perlu tindakan"):
             for _, b_ in siap_df.iterrows():
