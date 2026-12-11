@@ -651,7 +651,18 @@ for kode, r in hasil.items():
         catatan.append("⚠️ tambang")
     for c in turun:
         r["alasan"] = r["alasan"] + [f"Diturunkan ke PANTAU: {c}"]
+    # Seberapa dekat ke BELI: syarat yang sudah/belum terpenuhi (selain kondisi IHSG)
+    syarat = [
+        (r["skor"] >= 3, f"skor {r['skor']} (perlu ≥3)"),
+        (r["VolRasio"] >= 1, f"volume {r['VolRasio']:.2f}x rata-rata (perlu ≥1x)"),
+        (not tt_min or nilai_tt >= tt_min, f"tren {nilai_tt}/8 (perlu ≥{tt_min})"),
+        (r["risiko_%"] <= maks_sl, f"SL {r['risiko_%']:.0f}% terlalu lebar (maks {maks_sl}%)"),
+        (not (hindari_liar and liar > LIAR_BATAS), f"saham liar (pernah ±{liar:.0f}%/hari)"),
+        (r["regang"] <= MAKS_REGANG, "harga MAHAL, sudah lari jauh di atas EMA20"),
+    ]
     baris.append({
+        "_lolos": sum(ok for ok, _ in syarat),
+        "_kurang": "; ".join(t for ok, t in syarat if not ok),
         "Kode": kode, "Harga": int(r["harga"]), "Sinyal": r["sinyal"],
         "Skor": r["skor"], "TT": f"{nilai_tt}/8" if tt["cukup"] else "-",
         "RS": rs, "RSI": r["RSI"], "Vol x": r["VolRasio"],
@@ -667,7 +678,9 @@ if not baris:
 tabel = pd.DataFrame(baris)
 tabel["_u"] = tabel["Sinyal"].map({"BELI": 0, "SIAP": 1, "PANTAU": 2}).fillna(3)
 tabel = tabel.sort_values(["_u", "_tt", "Skor"], ascending=[True, False, False])
-tabel = tabel.drop(columns=["_u", "_tt"])
+urut_dekat = (tabel[tabel["Sinyal"] != "BELI"]
+              .sort_values(["_lolos", "_tt", "RS", "Vol x"], ascending=False, na_position="last"))
+tabel = tabel.drop(columns=["_u", "_tt", "_lolos", "_kurang"])
 
 # ================= TAMPILAN SEDERHANA: langsung keputusan =================
 if not lanjutan:
@@ -727,6 +740,26 @@ if not lanjutan:
                     st.caption("⚠️ Saham tambang: gerak bisa tajam, disiplin SL.")
         st.caption("Kalau harga buka besok sudah DI ATAS TP atau DI BAWAH SL, batalkan "
                    "(jangan beli).")
+
+    if beli_df.empty and not urut_dekat.empty:
+        st.subheader("🔎 3 saham paling mendekati BELI")
+        st.caption("Ini BUKAN sinyal beli — hanya daftar pantau. Hasil backtest hanya berlaku "
+                   "kalau saham ini nanti benar-benar muncul sebagai BELI hijau.")
+        if ihsg_lemah:
+            st.caption("⏸️ Semua saham juga masih menunggu IHSG ditutup di atas EMA20.")
+        for _, b_ in urut_dekat.head(3).iterrows():
+            with st.container(border=True):
+                st.markdown(f"**{b_['Kode']}** · {b_['Harga']:,.0f} · lolos "
+                            f"**{int(b_['_lolos'])}/6** syarat"
+                            + (" · 🔵 SIAP (tunggu pantulan)" if b_["Sinyal"] == "SIAP" else ""))
+                if b_["_kurang"]:
+                    st.markdown(f"Masih kurang: {b_['_kurang']}")
+                else:
+                    st.markdown("Semua syarat saham sudah lolos — tinggal menunggu "
+                                + ("IHSG pulih / " if ihsg_lemah else "")
+                                + "pantulan harga.")
+                st.caption(f"Zona tunggu ≤{b_['Antre Beli']:,.0f} • SL acuan "
+                           f"{b_['Stop Loss']:,.0f} • tren {b_['TT']} • RS {b_['RS']}")
 
     tunggu_ihsg = tabel[tabel["Catatan"].astype(str).str.contains("IHSG di bawah EMA20")]
     if not tunggu_ihsg.empty:
