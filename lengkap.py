@@ -398,10 +398,24 @@ if mode_analisa.startswith("Backtest"):
             "background-color:#b71c1c;color:white" if v < -0.5 else
             "background-color:#5d4037;color:white")
 
-    st.markdown("**Peta hasil: rata-rata % bersih per transaksi** (baris = cara masuk, "
-                "kolom = cara ambil untung). Hijau = untung.")
-    st.dataframe(peta.style.map(warna_hasil).format("{:+.2f}%", na_rep="-"),
-                 use_container_width=True)
+    st.markdown("**Hasil per cara masuk** — rata-rata % bersih per transaksi. "
+                "🟢 untung · 🔴 rugi · ⚪ transaksi <" + str(MIN_TR) + " (belum bisa dipercaya)")
+    for m_ in peta.index:
+        with st.container(border=True):
+            st.markdown(f"**{m_}**")
+            baris_ = []
+            for s_ in peta.columns:
+                v_, n_ = peta.loc[m_, s_], int(jumlah.loc[m_, s_]) if pd.notna(jumlah.loc[m_, s_]) else 0
+                if pd.isna(v_) or n_ == 0:
+                    baris_.append(f"- ⚪ {s_}: tidak ada transaksi")
+                    continue
+                ikon = "⚪" if n_ < MIN_TR else ("🟢" if v_ > 0 else "🔴")
+                tebal = "**" if (m_, s_) == (m_best, s_best) else ""
+                baris_.append(f"- {ikon} {s_}: {tebal}{v_:+.2f}%{tebal} · {n_} transaksi")
+            st.markdown("\n".join(baris_))
+    with st.expander("Tabel lebar (untuk laptop)"):
+        st.dataframe(peta.style.map(warna_hasil).format("{:+.2f}%", na_rep="-"),
+                     use_container_width=True)
     mae = pd.DataFrame({m: {s_: semua[(m, s_)][0].get("Turun setelah beli %", np.nan)
                              for s_ in peta.columns} for m in peta.index}).T
     if harian_bt:
