@@ -1,0 +1,104 @@
+"""
+harian.py — mesin sinyal mode Harian (swing) dengan setelan TERKUNCI di hasil backtest terbaik
+(DES likuid 60 saham, 9 Des 2026: pullback 0,5x ATR + tunggu pantulan + IHSG > EMA20 + TP 2x risiko).
+
+Logika sama dengan tampilan lama (pages/), hanya dipisah agar bisa dipakai app.py versi HP.
+"""
+import numpy as np
+import pandas as pd
+
+from backtest import MAKS_REGANG, cek_pantulan
+from intraday import TAMBANG
+from sinyal import analisa, bulatkan
+from trend import LIAR_BATAS, gerak_liar, rs_rank, skor_tt, trend_template
+
+ATR_SL, RR1, RR2, TT_MIN, MAKS_SL = 1.5, 1.0, 2.0, 7, 8
+URUT = {"BELI": 0, "SIAP": 1, "PANTAU": 2}
+
+
+def nilai_harian(semua: dict, ihsg_lemah: bool) -> list:
+    """semua = {kode: df harian ≥1 tahun}. Kembalikan list dict per saham, sudah diurutkan
+    dari sinyal beli paling kuat."""
+    hasil, tt_semua = {}, {}
+    for kode, df in semua.items():
+        try:
+            r = analisa(df, ATR_SL, RR1, RR2)
+            if r["sinyal"] == "DATA KURANG":
+                continue
+            hasil[kode] = r
+            tt_semua[kode] = trend_template(df)
+        except Exception:
+            continue
+    rs_semua = rs_rank({k: t["ret_w"] for k, t in tt_semua.items()})
+
+    baris = []
+    for kode, r in hasil.items():
+        d = r["df"]
+        atr_akhir = float(d["ATR"].iloc[-1])
+        ema20 = float(d["Close"].ewm(span=20, adjust=False).mean().iloc[-1])
+        regang = (r["harga"] - ema20) / atr_akhir if atr_akhir else 0.0
+        chg = (r["harga"] / float(d["Close"].iloc[-2]) - 1) * 100 if len(d) > 1 else 0.0
+
+        # Antre pullback 0,5x ATR di bawah penutupan
+        antre = bulatkan(r["harga"] - 0.5 * atr_akhir)
+        risiko = antre - r["stop_loss"]
+        r["entry"] = antre
+        if risiko > 0:
+            r["tp2"] = bulatkan(antre + RR2 * risiko, ke_bawah=False)
+            r["risiko_%"] = round(risiko / antre * 100, 2)
+
+        tt = tt_semua[kode]
+        rs = rs_semua.get(kode)
+        nilai_tt = skor_tt(tt, rs)
+        liar = gerak_liar(d)
+        catatan = ""
+
+        sinyal = "PANTAU" if r["sinyal"] == "TAHAN / WAIT" else r["sinyal"]
+        if sinyal == "BELI":
+            if not tt["cukup"] or nilai_tt < TT_MIN:
+                sinyal = "PANTAU"
+            elif liar > LIAR_BATAS or r["risiko_%"] > MAKS_SL or r["entry"] <= r["stop_loss"]:
+                sinyal = "PANTAU"
+            elif ihsg_lemah:
+                sinyal = "PANTAU"
+                catatan = "Ditahan: IHSG di bawah EMA20"
+        if sinyal == "BELI":
+            sinyal = "SIAP"
+            catatan = f"Tunggu turun ke ≤{r['entry']:,.0f} lalu tutup hijau".replace(",", ".")
+
+        p = cek_pantulan(d, ATR_SL, TT_MIN, MAKS_SL, True)
+        harga_beli, sl, tp = r["entry"], r["stop_loss"], r["tp2"]
+        if p and not ihsg_lemah:
+            risiko_p = r["harga"] - p["sl"]
+            if risiko_p > 0 and risiko_p / r["harga"] * 100 <= MAKS_SL:
+                sinyal = "BELI"
+                harga_beli, sl = r["harga"], p["sl"]
+                tp = bulatkan(r["harga"] + RR2 * risiko_p, ke_bawah=False)
+                catatan = "Pantulan terkonfirmasi: beli di harga BUKA besok"
+
+        syarat = [
+            (r["skor"] >= 3, f"skor {r['skor']}/3"),
+            (r["VolRasio"] >= 1, f"volume {r['VolRasio']:.1f}x"),
+            (nilai_tt >= TT_MIN, f"tren {nilai_tt}/8"),
+            (r["risiko_%"] <= MAKS_SL, f"SL lebar {r['risiko_%']:.0f}%"),
+            (liar <= LIAR_BATAS, f"saham liar ±{liar:.0f}%"),
+            (regang <= MAKS_REGANG, "harga MAHAL"),
+        ]
+        lolos = sum(ok for ok, _ in syarat)
+        if sinyal == "PANTAU" and not catatan:
+            kurang = [t for ok, t in syarat if not ok]
+            catatan = ("Kurang: " + ", ".join(kurang[:2])) if kurang else (
+                "Ditahan: IHSG di bawah EMA20" if ihsg_lemah else "Tunggu sinyal baru")
+        if sinyal not in URUT:
+            continue
+        baris.append({
+            "kode": kode, "status": sinyal, "harga": float(r["harga"]), "chg": chg,
+            "beli": float(harga_beli), "sl": float(sl), "tp": float(tp),
+            "catatan": catatan, "tambang": kode in TAMBANG,
+            "tren": nilai_tt, "rs": rs, "vol": r["VolRasio"], "skor": r["skor"],
+            "_lolos": lolos, "tgl": d.index[-1],
+        })
+
+    baris.sort(key=lambda b: (URUT[b["status"]], -b["_lolos"], -b["tren"], -b["skor"],
+                              -(b["rs"] or 0), -b["vol"]))
+    return baris
