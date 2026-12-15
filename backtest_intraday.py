@@ -26,10 +26,13 @@ WIB = "Asia/Jakarta"
 ANTRE_CANDLE = 4            # antrean pullback berlaku 4 candle (1 jam)
 
 CARA_MASUK = {
-    "Aturan sekarang (beli setelah data masuk)": ("pasar", False),
-    "Antre pullback di VWAP/EMA9": ("antre", False),
-    "Aturan sekarang + IHSG di atas EMA20": ("pasar", True),
-    "Pullback VWAP/EMA9 + IHSG di atas EMA20": ("antre", True),
+    # (cara masuk, wajib IHSG > EMA20, wajib saham lebih kuat dari IHSG hari ini)
+    "Aturan lama (beli setelah data masuk)": ("pasar", False, True),
+    "Antre pullback di VWAP/EMA9": ("antre", False, True),
+    "Aturan lama + IHSG di atas EMA20": ("pasar", True, True),
+    "Pullback VWAP/EMA9 + IHSG di atas EMA20": ("antre", True, True),
+    "Pullback + IHSG > EMA20, TANPA syarat lebih kuat dari IHSG (aturan app sekarang)":
+        ("antre", True, False),
 }
 
 STRATEGI = {
@@ -135,13 +138,13 @@ def sinyal_intraday(i, d, ihsg_i=None, ihsg_d=None, hindari_liar=True):
     terlalu_jauh = (c - vwap) > MAKS_JARAK_VWAP_ATR * atr_i
     cukup = skor >= batas
     beli = (cukup & (jam >= JAM_MULAI) & (c > vwap) & ~terlalu_jauh & (rsi_i <= MAKS_RSI_ENTRY)
-            & ~(rs < 0) & ruang_ok & cukup.shift(1, fill_value=False))
+            & ruang_ok & cukup.shift(1, fill_value=False))
     if hindari_liar:
         beli &= ~(hk["liar"] > 10)
 
     return pd.DataFrame({"Open": o, "High": h, "Low": l, "Close": c, "tgl": tgl,
                          "beli": beli.fillna(False), "stop": stop, "entry_bawah": entry_bawah,
-                         "lemah": lemah}, index=i.index)
+                         "lemah": lemah, "kalah": (rs < 0).fillna(False)}, index=i.index)
 
 
 def _keluar(o, h, l, c, mulai, akhir, stop, target):
@@ -157,12 +160,14 @@ def _keluar(o, h, l, c, mulai, akhir, stop, target):
     return akhir, c[akhir], "TUTUP HARI"
 
 
-def uji_saham(kode, s, jenis, nilai, masuk, pakai_ihsg):
+def uji_saham(kode, s, jenis, nilai, masuk, pakai_ihsg, pakai_rs=True):
     o, h, l, c = (s[k].to_numpy(float) for k in ("Open", "High", "Low", "Close"))
     tgl = s["tgl"].to_numpy()
     beli = s["beli"].to_numpy(bool)
     if pakai_ihsg:
         beli = beli & ~s["lemah"].to_numpy(bool)
+    if pakai_rs:
+        beli = beli & ~s["kalah"].to_numpy(bool)
     stop_a, eb = s["stop"].to_numpy(float), s["entry_bawah"].to_numpy(float)
     n = len(s)
     akhir_hari = {}
@@ -245,12 +250,12 @@ def jalankan(data_i, data_d, ihsg_i=None, ihsg_d=None, hindari_liar=True):
         except Exception:
             pass
     peta, jumlah, semua = {}, {}, {}
-    for m_nama, (masuk, pakai_ihsg) in CARA_MASUK.items():
+    for m_nama, (masuk, pakai_ihsg, pakai_rs) in CARA_MASUK.items():
         if pakai_ihsg and ihsg_d is None:
             continue
         for s_nama, (jenis, nilai) in STRATEGI.items():
             tr = [t for kode, s in sinyal.items()
-                  for t in uji_saham(kode, s, jenis, nilai, masuk, pakai_ihsg)]
+                  for t in uji_saham(kode, s, jenis, nilai, masuk, pakai_ihsg, pakai_rs)]
             r = _ringkas(s_nama, tr)
             df = pd.DataFrame(tr)
             if len(df):

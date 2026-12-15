@@ -5,7 +5,7 @@ Indikator: EMA harian + EMA9/21 intraday, RSI, VWAP, Relative Volume, ATR.
 Versi 2 (tahap 1 penajaman):
 - Konfirmasi 2 candle berturut-turut sebelum BELI
 - Tidak mengejar: harga terlalu jauh di atas VWAP atau RSI 15m > 70 -> TUNGGU KOREKSI
-- Kekuatan relatif: saham harus lebih kuat dari IHSG hari ini
+- (15 Des 2026) syarat 'lebih kuat dari IHSG hari ini' DIHAPUS atas permintaan pengguna
 - Ruang naik: resisten 20 hari minimal 2x risiko dari harga sekarang
 - Kondisi pasar: IHSG di bawah EMA20 -> syarat skor lebih ketat & lot dipotong separuh
 - Hindari 30 menit pertama sesi pagi
@@ -184,8 +184,6 @@ def analisis(kode, d, i, modal=10_000_000, risiko_pct=1.0, interval="15m",
             status, info = "PANTAU", f"di bawah VWAP {vwap:,.0f}"
         elif terlalu_jauh or m["rsi_i"] > MAKS_RSI_ENTRY:
             status, info = "TUNGGU", f"jangan kejar, antre {entry_bawah}-{entry_atas}"
-        elif rs is not None and rs < 0:
-            status, info = "PANTAU", f"kalah dari IHSG ({rs:+.2f}%)"
         elif ruang_rr is not None and ruang_rr < MIN_RR:
             status, info = "PANTAU", (f"resisten {resisten:,.0f} terlalu dekat "
                                       f"(R:R 1:{ruang_rr:.1f})")
