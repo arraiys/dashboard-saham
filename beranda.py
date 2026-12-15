@@ -32,8 +32,8 @@ HARI = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
 # ---------------- Gaya kartu ----------------
 st.markdown("""
 <style>
-.block-container {padding-top: 2.2rem; padding-bottom: 3rem; max-width: 560px;}
-.judul {font-size: 1.9rem; font-weight: 800; margin: 0; line-height: 1.1;}
+.block-container {padding-top: 4.5rem; padding-bottom: 3rem; max-width: 560px;}
+.judul {font-size: 1.9rem; font-weight: 800; margin: .4rem 0 0; line-height: 1.25; padding-top: .2rem;}
 .subjudul {color: #8a94a6; font-size: .9rem; margin: .2rem 0 .6rem;}
 .ihsg {border-radius: 12px; padding: .55rem .8rem; font-size: .88rem; margin-bottom: .6rem;
        font-weight: 600;}
