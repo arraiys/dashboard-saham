@@ -163,20 +163,18 @@ def muat_scalping(kode_tuple):
 
 
 def potensi_scalping(h, liar) -> int:
-    """Skor potensi 0–100 untuk scalping: skor intraday 35, volume relatif 25,
-    kekuatan vs IHSG 20, RSI 15m di zona sehat 10, harga dekat di atas VWAP 10."""
+    """Skor potensi 0–100 untuk scalping: skor intraday 40, volume relatif 35,
+    RSI 15m di zona sehat 12,5, harga dekat di atas VWAP 12,5."""
     def b_(x, lo, hi):
         return max(lo, min(hi, x))
     rvol = h.get("RVOL") or 0
-    rs = h.get("vs IHSG")
     rsi_i = h.get("RSI_i") or 50
     vwap, harga = h.get("VWAP") or 0, h.get("Harga") or 0
-    n = 35 * b_(h.get("Skor", 0), 0, 7) / 7
-    n += 25 * b_(rvol, 0, 3) / 3
-    n += 20 * ((b_(rs, -2, 3) + 2) / 5 if rs is not None else 0.4)
-    n += 10 * (1 if 50 <= rsi_i <= 65 else 0.5 if 45 <= rsi_i <= 70 else 0)
+    n = 40 * b_(h.get("Skor", 0), 0, 7) / 7
+    n += 35 * b_(rvol, 0, 3) / 3
+    n += 12.5 * (1 if 50 <= rsi_i <= 65 else 0.5 if 45 <= rsi_i <= 70 else 0)
     jarak = (harga / vwap - 1) * 100 if vwap else -1
-    n += 10 * (1 if 0 <= jarak <= 1.5 else 0.4 if 1.5 < jarak <= 3 else 0)
+    n += 12.5 * (1 if 0 <= jarak <= 1.5 else 0.4 if 1.5 < jarak <= 3 else 0)
     if rvol < 0.8:
         n -= 15
     if liar > LIAR_BATAS:
@@ -313,7 +311,6 @@ else:
             "beli": h["_entry"], "sl": h["Stop"], "tp": h["TP1"], "lot": h["Lot"],
             "skor": h["Skor"], "rs": h.get("vs IHSG"), "catatan": catatan,
             "info": (f"Skor {h['Skor']} · VWAP {rp(h['VWAP'])} · RSI {h['RSI_i']:.0f}"
-                     + (f" · vs IHSG {h['vs IHSG']:+.1f}%" if h.get("vs IHSG") is not None else "")
                      + (" · ⚠️ tambang" if k in TAMBANG else "")),
             "data": h.get("Data", ""),
             "potensi": potensi_scalping(h, liar),
