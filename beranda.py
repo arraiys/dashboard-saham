@@ -162,6 +162,28 @@ def muat_scalping(kode_tuple):
         return {k: v for k, v in ex.map(satu, kode_tuple) if v is not None}
 
 
+def potensi_scalping(h, liar) -> int:
+    """Skor potensi 0–100 untuk scalping: skor intraday 35, volume relatif 25,
+    kekuatan vs IHSG 20, RSI 15m di zona sehat 10, harga dekat di atas VWAP 10."""
+    def b_(x, lo, hi):
+        return max(lo, min(hi, x))
+    rvol = h.get("RVOL") or 0
+    rs = h.get("vs IHSG")
+    rsi_i = h.get("RSI_i") or 50
+    vwap, harga = h.get("VWAP") or 0, h.get("Harga") or 0
+    n = 35 * b_(h.get("Skor", 0), 0, 7) / 7
+    n += 25 * b_(rvol, 0, 3) / 3
+    n += 20 * ((b_(rs, -2, 3) + 2) / 5 if rs is not None else 0.4)
+    n += 10 * (1 if 50 <= rsi_i <= 65 else 0.5 if 45 <= rsi_i <= 70 else 0)
+    jarak = (harga / vwap - 1) * 100 if vwap else -1
+    n += 10 * (1 if 0 <= jarak <= 1.5 else 0.4 if 1.5 < jarak <= 3 else 0)
+    if rvol < 0.8:
+        n -= 15
+    if liar > LIAR_BATAS:
+        n -= 20
+    return int(round(b_(n, 0, 100)))
+
+
 # ---------------- Kepala halaman ----------------
 st.markdown('<p class="judul">📈 Sinyal Syariah</p>'
             '<p class="subjudul">6 saham dengan sinyal beli paling kuat</p>',
@@ -240,7 +262,7 @@ if not scalping:
 
     html = []
     for no, b in enumerate(baris[:JUMLAH_TAMPIL], 1):
-        b["info"] = (f"Tren {b['tren']}/8 · RS {b['rs'] if b['rs'] is not None else '-'} · "
+        b["info"] = (f"Potensi <b>{b['potensi']}</b>/100 · Tren {b['tren']}/8 · RS {b['rs'] if b['rs'] is not None else '-'} · "
                      f"Volume {b['vol']:.1f}x" + (" · ⚠️ tambang" if b["tambang"] else ""))
         lot_html = ""
         if b["status"] == "BELI":
@@ -294,10 +316,11 @@ else:
                      + (f" · vs IHSG {h['vs IHSG']:+.1f}%" if h.get("vs IHSG") is not None else "")
                      + (" · ⚠️ tambang" if k in TAMBANG else "")),
             "data": h.get("Data", ""),
+            "potensi": potensi_scalping(h, liar),
         })
+        hasil[-1]["info"] = f"Potensi <b>{hasil[-1]['potensi']}</b>/100 · " + hasil[-1]["info"]
     urut = {"BELI": 0, "TUNGGU": 1, "PANTAU": 2, "HINDARI": 3}
-    hasil.sort(key=lambda b: (urut[b["status"]], -b["skor"],
-                              -(b["rs"] if b["rs"] is not None else -99)))
+    hasil.sort(key=lambda b: (urut[b["status"]], -b["potensi"]))
     if not hasil:
         st.info("Data 15 menit belum tersedia. Coba Refresh.")
         st.stop()

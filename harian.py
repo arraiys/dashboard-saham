@@ -16,6 +16,30 @@ ATR_SL, RR1, RR2, TT_MIN, MAKS_SL = 1.5, 1.0, 2.0, 7, 8
 URUT = {"BELI": 0, "SIAP": 1, "PANTAU": 2}
 
 
+def _batas(x, lo, hi):
+    return max(lo, min(hi, x))
+
+
+def skor_potensi(tt, rs, vol, skor, regang, risiko_pct, liar) -> int:
+    """Skor potensi profit 0–100 untuk mengurutkan saham dalam status yang sama.
+    Bobot: tren 25, kekuatan relatif 20, volume 20, momentum 15, posisi harga 10, jarak SL 10.
+    Penalti: volume < 0,5x, saham liar, harga sudah lari jauh (MAHAL)."""
+    n = 25 * tt / 8
+    n += 20 * (rs or 0) / 99
+    n += 20 * _batas(vol, 0, 2) / 2
+    n += 15 * (_batas(skor, -5, 5) + 5) / 10
+    # Paling bagus dekat EMA20 (0–1x ATR di atasnya); di bawah EMA20 atau terlalu jauh = kurang
+    n += 10 * (1 if 0 <= regang <= 1 else 0.5 if 1 < regang <= MAKS_REGANG else 0)
+    n += 10 * _batas((MAKS_SL - risiko_pct) / (MAKS_SL - 3), 0, 1)   # SL ≤3% nilai penuh
+    if vol < 0.5:
+        n -= 15
+    if liar > LIAR_BATAS:
+        n -= 20
+    if regang > MAKS_REGANG:
+        n -= 10
+    return int(round(_batas(n, 0, 100)))
+
+
 def nilai_harian(semua: dict, ihsg_lemah: bool) -> list:
     """semua = {kode: df harian ≥1 tahun}. Kembalikan list dict per saham, sudah diurutkan
     dari sinyal beli paling kuat."""
@@ -91,14 +115,15 @@ def nilai_harian(semua: dict, ihsg_lemah: bool) -> list:
                 "Ditahan: IHSG di bawah EMA20" if ihsg_lemah else "Tunggu sinyal baru")
         if sinyal not in URUT:
             continue
+        potensi = skor_potensi(nilai_tt, rs, r["VolRasio"], r["skor"], regang,
+                               r["risiko_%"], liar)
         baris.append({
             "kode": kode, "status": sinyal, "harga": float(r["harga"]), "chg": chg,
             "beli": float(harga_beli), "sl": float(sl), "tp": float(tp),
             "catatan": catatan, "tambang": kode in TAMBANG,
             "tren": nilai_tt, "rs": rs, "vol": r["VolRasio"], "skor": r["skor"],
-            "_lolos": lolos, "tgl": d.index[-1],
+            "_lolos": lolos, "tgl": d.index[-1], "potensi": potensi,
         })
 
-    baris.sort(key=lambda b: (URUT[b["status"]], -b["_lolos"], -b["tren"], -b["skor"],
-                              -(b["rs"] or 0), -b["vol"]))
+    baris.sort(key=lambda b: (URUT[b["status"]], -b["potensi"]))
     return baris
