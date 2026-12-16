@@ -107,21 +107,24 @@ header[data-testid="stHeader"] {background: transparent;}
 .st_.untung {color: #93C5FD;}
 .kecil {color: var(--samar); font-size: .74rem; line-height: 1.4;}
 /* Kartu warna terang di atas latar gelap */
-.kartu, .pos {--card:#FFFFFF; --card2:#F1F5F9; --line:#E2E8F0; --teks:#0F172A;
-              --redup:#475569; --samar:#64748B; color: var(--teks);
-              box-shadow: 0 2px 10px rgba(0,0,0,.25);}
-.kartu {background: linear-gradient(135deg, #FFF4DE 0%, #FFFFFF 60%);}
-.kartu.BELI {background: linear-gradient(135deg, #DCFCE7 0%, #FFFFFF 60%);}
-.kartu.SIAP, .kartu.TUNGGU {background: linear-gradient(135deg, #DBEAFE 0%, #FFFFFF 60%);}
-.kartu.HINDARI {background: linear-gradient(135deg, #F1F5F9 0%, #FFFFFF 60%);}
-.kartu .pill.BELI {background: #16A34A; color: #FFFFFF;}
-.kartu .pill.SIAP, .kartu .pill.TUNGGU {background: #2563EB; color: #FFFFFF;}
-.kartu .pill.PANTAU {background: #D97706; color: #FFFFFF;}
-.kartu .pill.HINDARI {background: #94A3B8; color: #FFFFFF;}
-.kartu .mrh, .pos .mrh {color: #DC2626 !important;} .kartu .hjs, .pos .hjs {color: #16A34A !important;}
-.kartu .dot {background: #CBD5E1;} .kartu .dot.ok {background: #16A34A;}
-.pos .st_.bahaya {color: #DC2626;} .pos .st_.aman {color: #16A34A;}
-.pos .st_.waspada {color: #D97706;} .pos .st_.untung {color: #2563EB;}
+.kartu, .pos {--card:#FBF6EC; --card2:#F3ECDD; --line:#E8DFCC; --teks:#2B2A27;
+              --redup:#5E5A52; --samar:#857F73; color: var(--teks);
+              box-shadow: 0 2px 8px rgba(0,0,0,.18);}
+.pos {background: var(--card);}
+.kartu {background: linear-gradient(135deg, #F8EBD3 0%, #FBF6EC 60%);}
+.kartu.BELI {background: linear-gradient(135deg, #E3EFD9 0%, #FBF6EC 60%);}
+.kartu.SIAP, .kartu.TUNGGU {background: linear-gradient(135deg, #E4E8EE 0%, #FBF6EC 60%);}
+.kartu.HINDARI {background: linear-gradient(135deg, #EDE8DF 0%, #FBF6EC 60%);}
+.kartu .pill.BELI {background: #4E8B5F; color: #FBF6EC;}
+.kartu .pill.SIAP, .kartu .pill.TUNGGU {background: #5675A6; color: #FBF6EC;}
+.kartu .pill.PANTAU {background: #C08A3E; color: #FBF6EC;}
+.kartu .pill.HINDARI {background: #A39B8D; color: #FBF6EC;}
+.kartu .mrh, .pos .mrh {color: #B5483B !important;} .kartu .hjs, .pos .hjs {color: #3F7D50 !important;}
+.kartu .dot {background: #DDD3C0;} .kartu .dot.ok {background: #4E8B5F;}
+.kartu.BELI {border-left-color: #4E8B5F;} .kartu.SIAP, .kartu.TUNGGU {border-left-color: #5675A6;}
+.kartu.PANTAU, .kartu {border-left-color: #C08A3E;}
+.pos .st_.bahaya {color: #B5483B;} .pos .st_.aman {color: #3F7D50;}
+.pos .st_.waspada {color: #B07A2E;} .pos .st_.untung {color: #4D6A99;}
 </style>
 """, unsafe_allow_html=True)
 
