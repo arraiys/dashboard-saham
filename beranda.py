@@ -1,10 +1,13 @@
 """
-beranda.py — tampilan HP: 6 saham dengan sinyal beli paling kuat, mode Harian & Scalping.
-Setelan terkunci di hasil backtest terbaik (lihat harian.py & intraday.py).
+beranda.py — tampilan HP (tema gelap): keputusan hari ini + kartu 6 saham terkuat.
+Tiga tab: Harian (swing), Scalping, Cek Posisi.
+Setelan sinyal terkunci di hasil backtest terbaik (lihat harian.py & intraday.py).
 """
+import csv
 import datetime as dt
 import importlib
 import math
+import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -12,13 +15,14 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 
-for _m in ("sinyal", "trend", "intraday", "backtest", "harian"):
+for _m in ("sinyal", "trend", "intraday", "backtest", "harian", "posisi"):
     if _m in sys.modules:
         importlib.reload(sys.modules[_m])
 
 from harian import nilai_harian  # noqa: E402
 from intraday import TAMBANG, ambil, analisis, info_ihsg  # noqa: E402
-from sinyal import ambil_banyak, baca_daftar_syariah  # noqa: E402
+from posisi import _angka  # noqa: E402
+from sinyal import ambil_banyak, baca_daftar_syariah, bulatkan, hitung_indikator  # noqa: E402
 from trend import LIAR_BATAS, gerak_liar  # noqa: E402
 
 WIB = ZoneInfo("Asia/Jakarta")
@@ -26,54 +30,95 @@ FOLDER = Path(__file__).parent / "daftar_syariah"
 JUMLAH_TAMPIL = 6
 N_HARIAN, N_SCALPING, HARGA_MIN = 60, 30, 100
 CADANGAN, MAKS_SAHAM, RISIKO = 15, 25, 1.0          # % modal (aturan Manajemen Modal)
+MAKS_SL_POSISI = 8.0                                 # % — SL acuan Cek Posisi paling jauh 8%
 HARI = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
+BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"]
 
 
-# ---------------- Gaya kartu ----------------
+# ---------------- Gaya (tema gelap) ----------------
 st.markdown("""
 <style>
-.block-container {padding-top: 4.5rem; padding-bottom: 3rem; max-width: 560px;}
-.judul {font-size: 1.9rem; font-weight: 800; margin: .4rem 0 0; line-height: 1.25; padding-top: .2rem;}
-.subjudul {color: #8a94a6; font-size: .9rem; margin: .2rem 0 .6rem;}
-.ihsg {border-radius: 12px; padding: .55rem .8rem; font-size: .88rem; margin-bottom: .6rem;
-       font-weight: 600;}
-.ihsg.ok {background: #e8f8ee; color: #14692f;}
-.ihsg.lemah {background: #fdeaea; color: #a11d1d;}
-.kartu {border-radius: 18px; padding: 1rem 1.1rem .9rem; margin-bottom: .9rem; color: #111827;
-        box-shadow: 0 1px 4px rgba(0,0,0,.08); border: 1px solid rgba(0,0,0,.05);}
-.kartu.BELI {background: linear-gradient(135deg, #dff7e8 0%, #ffffff 70%);}
-.kartu.SIAP, .kartu.TUNGGU {background: linear-gradient(135deg, #e3edff 0%, #ffffff 70%);}
-.kartu.PANTAU {background: linear-gradient(135deg, #fff1d6 0%, #ffffff 70%);}
-.kartu.HINDARI {background: linear-gradient(135deg, #f0f0f0 0%, #ffffff 70%);}
-.atas {display: flex; justify-content: space-between; align-items: baseline;}
-.kode {font-size: 1.45rem; font-weight: 800; letter-spacing: .3px;}
-.no {color: #9ca3af; font-size: .85rem; font-weight: 600; margin-right: .35rem;}
-.chg {font-weight: 700; font-size: 1rem;}
-.naik {color: #16a34a;} .turun {color: #dc2626;} .datar {color: #6b7280;}
-.info {color: #6b7280; font-size: .8rem; margin-top: .1rem;}
-.harga {display: flex; justify-content: space-around; text-align: center; margin: .7rem 0 .5rem;}
-.harga .lbl {color: #6b7280; font-size: .78rem;}
-.harga .val {font-size: 1.45rem; font-weight: 800;}
-.level {display: flex; justify-content: space-around; font-size: .85rem; color: #374151;
-        padding-bottom: .6rem; border-bottom: 1px solid rgba(0,0,0,.08);}
-.bawah {display: flex; justify-content: space-between; align-items: center; margin-top: .6rem;
-        gap: .6rem;}
-.badge {color: white; font-weight: 800; border-radius: 10px; padding: .4rem .8rem;
-        font-size: .95rem; white-space: nowrap;}
-.badge.BELI {background: #16a34a;} .badge.SIAP, .badge.TUNGGU {background: #2563eb;}
-.badge.PANTAU {background: #d97706;} .badge.HINDARI {background: #6b7280;}
-.ket {text-align: right; font-size: .8rem; color: #374151; line-height: 1.25;}
-.ket b {font-size: .9rem;}
-.lot {margin-top: .5rem; font-size: .82rem; background: rgba(22,163,74,.1); color: #14692f;
-      border-radius: 8px; padding: .35rem .6rem; font-weight: 600;}
-.kosong {background: #f3f4f6; color: #374151; border-radius: 12px; padding: .7rem .9rem;
-         font-size: .9rem; margin-bottom: .8rem;}
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
+:root{--bg:#0F172A;--card:#1E293B;--card2:#243247;--line:#334155;--teks:#F1F5F9;
+      --redup:#94A3B8;--samar:#64748B;--hijau:#22C55E;--biru:#3B82F6;--oranye:#F59E0B;
+      --merah:#EF4444;}
+html, body, [class*="css"], .stMarkdown, .stCaption, button, input, textarea {
+  font-family: 'Inter', system-ui, sans-serif !important;}
+.stApp {background: var(--bg);}
+[data-testid="stToolbar"], [data-testid="stToolbarActions"], .stDeployButton {display:none !important;}
+header[data-testid="stHeader"] {background: transparent;}
+.block-container {padding-top: 3.2rem; padding-bottom: 3rem; max-width: 520px;}
+.judul {font-size: 1.6rem; font-weight: 800; letter-spacing: -.3px; margin: 0; color: var(--teks);}
+.subjudul {color: var(--redup); font-size: .85rem; margin: .1rem 0 .8rem;}
+.banner {border-radius: 16px; padding: .85rem 1rem; margin: .2rem 0 .7rem;}
+.banner .b1 {font-size: 1.05rem; font-weight: 800;}
+.banner .b2 {font-size: .82rem; margin-top: .2rem; opacity: .9; line-height: 1.35;}
+.banner.merah {background: rgba(239,68,68,.13); border: 1px solid rgba(239,68,68,.45); color: #FCA5A5;}
+.banner.hijau {background: rgba(34,197,94,.13); border: 1px solid rgba(34,197,94,.45); color: #86EFAC;}
+.banner.oranye {background: rgba(245,158,11,.12); border: 1px solid rgba(245,158,11,.45); color: #FCD34D;}
+.banner.abu {background: var(--card); border: 1px solid var(--line); color: var(--redup);}
+.ringkas {display: flex; gap: .45rem; margin-bottom: 1rem;}
+.chip {flex: 1; background: var(--card); border-radius: 12px; padding: .5rem .65rem; min-width: 0;}
+.chip .l {color: var(--samar); font-size: .7rem;}
+.chip .v {font-size: .88rem; font-weight: 700; color: var(--teks); margin-top: .1rem;
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+.h2 {font-size: .75rem; font-weight: 700; color: var(--redup); text-transform: uppercase;
+     letter-spacing: .8px; margin: .5rem .1rem .55rem;}
+.kartu {background: var(--card); border-radius: 18px; padding: 1rem 1rem .85rem; margin-bottom: .75rem;
+        border-left: 4px solid var(--oranye); color: var(--teks);}
+.kartu.BELI {border-left-color: var(--hijau);
+             background: linear-gradient(135deg, rgba(34,197,94,.12), var(--card) 55%);}
+.kartu.SIAP, .kartu.TUNGGU {border-left-color: var(--biru);}
+.kartu.HINDARI {border-left-color: var(--samar);}
+.atas {display: flex; justify-content: space-between; align-items: flex-start; gap: .5rem;}
+.kode {font-size: 1.5rem; font-weight: 800; letter-spacing: .3px; line-height: 1.1;}
+.no {color: var(--samar); font-size: .8rem; font-weight: 700; margin-right: .3rem;}
+.nama {color: var(--samar); font-size: .76rem; margin-top: .1rem;}
+.pill {font-size: .74rem; font-weight: 800; padding: .3rem .7rem; border-radius: 999px;
+       letter-spacing: .5px; white-space: nowrap;}
+.pill.BELI {background: var(--hijau); color: #052E16;}
+.pill.SIAP, .pill.TUNGGU {background: rgba(59,130,246,.18); color: #93C5FD;}
+.pill.PANTAU {background: rgba(245,158,11,.16); color: #FBBF24;}
+.pill.HINDARI {background: rgba(100,116,139,.2); color: var(--redup);}
+.grid {display: grid; grid-template-columns: 1fr 1fr; gap: .55rem .8rem; margin: .8rem 0 .6rem;}
+.grid .l {color: var(--samar); font-size: .7rem;}
+.grid .v {font-size: 1.2rem; font-weight: 800; margin-top: .05rem; font-variant-numeric: tabular-nums;}
+.grid .v small {font-size: .74rem; font-weight: 600; color: var(--redup);}
+.mrh {color: #F87171 !important;} .hjs {color: #4ADE80 !important;}
+.syarat {display: flex; align-items: center; gap: .3rem; font-size: .74rem; color: var(--redup);}
+.dot {width: 9px; height: 9px; border-radius: 50%; background: var(--line); display: inline-block;}
+.dot.ok {background: var(--hijau);}
+.aksi {margin-top: .6rem; padding-top: .6rem; border-top: 1px solid var(--line); font-size: .8rem;
+       color: var(--redup); line-height: 1.35;}
+.aksi b {color: var(--teks);}
+.uang {display: flex; gap: .5rem; margin-top: .55rem;}
+.uang div {flex: 1; background: var(--card2); border-radius: 10px; padding: .45rem .6rem;
+           font-size: .72rem; color: var(--redup);}
+.uang b {display: block; font-size: .95rem; margin-top: .1rem;}
+.pos {background: var(--card); border-radius: 14px; padding: .75rem .9rem; margin-bottom: .5rem;
+      display: flex; justify-content: space-between; align-items: center; gap: .6rem;
+      border-left: 4px solid var(--line);}
+.pos.bahaya {border-left-color: var(--merah);} .pos.aman {border-left-color: var(--hijau);}
+.pos.waspada {border-left-color: var(--oranye);} .pos.untung {border-left-color: var(--biru);}
+.pos .k {font-weight: 800; font-size: 1rem; color: var(--teks);}
+.pos .d {color: var(--samar); font-size: .74rem; margin-top: .1rem; line-height: 1.35;}
+.st_ {font-size: .76rem; font-weight: 700; text-align: right; line-height: 1.35; white-space: nowrap;}
+.st_.bahaya {color: #F87171;} .st_.aman {color: #4ADE80;} .st_.waspada {color: #FBBF24;}
+.st_.untung {color: #93C5FD;}
+.kecil {color: var(--samar); font-size: .74rem; line-height: 1.4;}
 </style>
 """, unsafe_allow_html=True)
 
 
 def rp(x) -> str:
     return f"{x:,.0f}".replace(",", ".")
+
+
+def rb(x) -> str:
+    """Rupiah ringkas: 1.150.000 → Rp1,15 jt; 50.000 → Rp50 rb."""
+    a = abs(x)
+    s = f"{a / 1e6:,.2f} jt" if a >= 1e6 else f"{a / 1e3:,.0f} rb"
+    return ("−" if x < 0 else "+" if x > 0 else "") + "Rp" + s.replace(".", ",")
 
 
 def pct(a, b) -> str:
@@ -87,31 +132,64 @@ def qp_int(nama, default):
         return default
 
 
-def kartu(no, b, harga_beli_lbl, ket_html, lot_html=""):
-    kelas_chg = "naik" if b["chg"] > 0 else "turun" if b["chg"] < 0 else "datar"
-    info = b.get("info", "")
-    html = f"""
+def tgl_id(d) -> str:
+    return f"{HARI[d.weekday()][:3]} {d.day} {BULAN[d.month - 1]}"
+
+
+@st.cache_data(show_spinner=False)
+def nama_emiten() -> dict:
+    f = FOLDER / "nama_emiten.csv"
+    try:
+        with open(f, encoding="utf-8") as fh:
+            return {r["kode"]: r["nama"] for r in csv.DictReader(fh)}
+    except Exception:
+        return {}
+
+
+NAMA = nama_emiten()
+
+
+def bersih(html: str) -> str:
+    return "".join(b.strip() for b in html.splitlines())
+
+
+def banner(warna, b1, b2=""):
+    st.markdown(bersih(f'<div class="banner {warna}"><div class="b1">{b1}</div>'
+                       + (f'<div class="b2">{b2}</div>' if b2 else "") + "</div>"),
+                unsafe_allow_html=True)
+
+
+def chips(isi):
+    st.markdown(bersih('<div class="ringkas">' + "".join(
+        f'<div class="chip"><div class="l">{l}</div><div class="v">{v}</div></div>'
+        for l, v in isi) + "</div>"), unsafe_allow_html=True)
+
+
+def titik(n, total=6):
+    return ('<div class="syarat">' + "".join(
+        f'<span class="dot{" ok" if i < n else ""}"></span>' for i in range(total))
+        + f'&nbsp;{n}/{total} syarat</div>')
+
+
+def kartu(no, b, sel, info="", syarat_html="", aksi="", uang_html=""):
+    """sel = 4 tuple (label, nilai_html) untuk kotak 2x2."""
+    kelas_chg = "hjs" if b["chg"] > 0 else "mrh" if b["chg"] < 0 else ""
+    nama = NAMA.get(b["kode"], "")
+    grid = "".join(f'<div><div class="l">{l}</div><div class="v">{v}</div></div>' for l, v in sel)
+    return bersih(f"""
 <div class="kartu {b['status']}">
   <div class="atas">
-    <div><span class="no">#{no}</span><span class="kode">{b['kode']}</span></div>
-    <div class="chg {kelas_chg}">({b['chg']:+.1f}%)</div>
+    <div><span class="no">#{no}</span><span class="kode">{b['kode']}</span>
+      <span class="{kelas_chg}" style="font-size:.85rem;font-weight:700;margin-left:.35rem">
+      {b['chg']:+.1f}%</span>
+      <div class="nama">{nama}</div></div>
+    <div class="pill {b['status']}">{b['status']}</div>
   </div>
-  <div class="info">{info}</div>
-  <div class="harga">
-    <div><div class="lbl">Harga Sekarang</div><div class="val">Rp {rp(b['harga'])}</div></div>
-    <div><div class="lbl">{harga_beli_lbl}</div><div class="val">Rp {rp(b['beli'])}</div></div>
-  </div>
-  <div class="level">
-    <span>🛑 SL <b>{rp(b['sl'])}</b> ({pct(b['sl'], b['beli'])})</span>
-    <span>🎯 TP <b>{rp(b['tp'])}</b> ({pct(b['tp'], b['beli'])})</span>
-  </div>
-  <div class="bawah">
-    <div class="badge {b['status']}">{'📈 ' if b['status'] == 'BELI' else ''}{b['status']}</div>
-    <div class="ket">{ket_html}</div>
-  </div>
-  {lot_html}
-</div>"""
-    return "".join(baris.strip() for baris in html.splitlines())
+  <div class="grid">{grid}</div>
+  {uang_html}{syarat_html}
+  {f'<div class="kecil" style="margin-top:.45rem">{info}</div>' if info else ''}
+  {f'<div class="aksi">{aksi}</div>' if aksi else ''}
+</div>""")
 
 
 # ---------------- Data ----------------
@@ -182,170 +260,307 @@ def potensi_scalping(h, liar) -> int:
     return int(round(b_(n, 0, 100)))
 
 
+# ---------------- Cek Posisi ----------------
+@st.cache_data(ttl=600, show_spinner=False)
+def muat_posisi(kode_tuple):
+    return ambil_banyak(list(kode_tuple), "6mo")
+
+
+def baca_posisi(teks: str):
+    """Satu saham per baris: KODE lot harga_beli [SL]. Contoh: PTBA 6 2934 2850"""
+    hasil, salah = [], []
+    for baris in teks.splitlines():
+        b = baris.strip()
+        if not b:
+            continue
+        bag = [x for x in re.split(r"[\s;|]+", b) if x]
+        try:
+            kode = bag[0].upper()
+            lot = int(_angka(bag[1]))
+            beli = _angka(bag[2])
+            sl = _angka(bag[3]) if len(bag) > 3 else None
+            if not kode.isalpha() or lot <= 0 or beli <= 0:
+                raise ValueError
+            hasil.append((kode, lot, beli, sl))
+        except (IndexError, ValueError):
+            salah.append(b)
+    return hasil, salah
+
+
+def nilai_posisi(kode, lot, beli, sl_user, df):
+    d = hitung_indikator(df.astype(float))
+    harga = float(d["Close"].iloc[-1])
+    atr_ = float(d["ATR"].iloc[-1])
+    sl = sl_user or float(bulatkan(max(beli - 1.5 * atr_, beli * (1 - MAKS_SL_POSISI / 100))))
+    tp = float(bulatkan(beli + 2 * (beli - sl), ke_bawah=False))
+    modal_ = beli * lot * 100 * 1.0015
+    pl = harga * lot * 100 * 0.9975 - modal_
+    if harga <= sl:
+        kls, st_ = "bahaya", f"🔴 Di bawah SL {rp(sl)}<br>JUAL besok pagi"
+    elif harga >= tp:
+        kls, st_ = "untung", f"🔵 Sudah lewat TP {rp(tp)}<br>Ambil untung"
+    elif harga < beli and (harga - sl) < 0.5 * atr_:
+        kls, st_ = "waspada", f"🟠 Dekat SL {rp(sl)}<br>Pastikan Auto Order SL"
+    else:
+        kls, st_ = "aman", f"🟢 Aman<br>SL {rp(sl)} · TP {rp(tp)}"
+    return {"kode": kode, "lot": lot, "beli": beli, "harga": harga, "sl": sl, "tp": tp,
+            "pl": pl, "plp": pl / modal_ * 100, "kls": kls, "st": st_,
+            "sl_sendiri": sl_user is not None, "tgl": d.index[-1].date()}
+
+
+def tab_cek_posisi():
+    st.markdown('<div class="h2">Saham yang sedang dipegang</div>', unsafe_allow_html=True)
+    awal = st.query_params.get("pos", "").replace("~", "\n")
+    teks = st.text_area(
+        "Posisi", awal, height=110, label_visibility="collapsed",
+        placeholder="Satu saham per baris: KODE lot harga_beli [SL]\nPTBA 6 2934 2850\nUNVR 10 1672")
+    st.caption("Format: **KODE lot harga beli**, boleh ditambah **SL** Anda sendiri. Tanpa SL, "
+               "app memakai SL acuan (1,5x ATR, paling jauh 8%). Ketuk di luar kotak untuk "
+               "menyimpan.")
+    simpan = "~".join(x.strip() for x in teks.splitlines() if x.strip())
+    if simpan != st.query_params.get("pos", ""):
+        st.query_params["pos"] = simpan
+    posisi, salah = baca_posisi(teks)
+    if salah:
+        st.warning("Baris tidak terbaca: " + " · ".join(salah))
+    if not posisi:
+        banner("abu", "Belum ada posisi", "Isi saham yang Anda pegang untuk dicek terhadap SL & TP.")
+        return
+    with st.spinner("Mengambil harga terakhir..."):
+        data = muat_posisi(tuple(sorted({p[0] for p in posisi})))
+    hasil = []
+    for kode, lot, beli, sl in posisi:
+        if kode not in data or len(data[kode]) < 20:
+            st.warning(f"{kode}: data harga tidak ditemukan.")
+            continue
+        hasil.append(nilai_posisi(kode, lot, beli, sl, data[kode]))
+    if not hasil:
+        return
+    n_bahaya = sum(h["kls"] == "bahaya" for h in hasil)
+    total = sum(h["pl"] for h in hasil)
+    if n_bahaya:
+        banner("merah", f"🔴 {n_bahaya} saham sudah di bawah SL",
+               "Jual besok pagi. Menahan setelah SL tembus = berharap, bukan rencana.")
+    else:
+        banner("hijau", "🟢 Semua posisi masih di atas SL",
+               "Pastikan setiap saham punya DUA Auto Order di Stockbit: SL dan TP.")
+    chips([("Data", tgl_id(max(h["tgl"] for h in hasil))), ("Posisi", f"{len(hasil)} saham"),
+           ("Untung/rugi", rb(total))])
+    for h in sorted(hasil, key=lambda h: ["bahaya", "waspada", "untung", "aman"].index(h["kls"])):
+        warna = "hjs" if h["pl"] > 0 else "mrh"
+        st.markdown(bersih(f"""
+<div class="pos {h['kls']}">
+  <div><div class="k">{h['kode']} <span class="{warna}" style="font-size:.8rem">
+       {h['plp']:+.1f}%</span></div>
+    <div class="d">{h['lot']} lot @{rp(h['beli'])} · sekarang {rp(h['harga'])}<br>
+       {rb(h['pl'])}{' · SL Anda' if h['sl_sendiri'] else ' · SL acuan'}</div></div>
+  <div class="st_ {h['kls']}">{h['st']}</div>
+</div>"""), unsafe_allow_html=True)
+    st.caption("SL acuan dipakai bila Anda tidak mengisi SL. TP = 2x jarak SL. Harga dari "
+               "penutupan terakhir (data Yahoo, bisa tertunda).")
+
+
 # ---------------- Kepala halaman ----------------
 st.markdown('<p class="judul">📈 Sinyal Syariah</p>'
-            '<p class="subjudul">6 saham dengan sinyal beli paling kuat</p>',
+            '<p class="subjudul">Swing harian · 60 saham DES terlikuid</p>',
             unsafe_allow_html=True)
 
-PILIHAN = ["📅 Harian", "⚡ Scalping"]
-awal = PILIHAN[1] if st.query_params.get("mode") == "scalping" else PILIHAN[0]
+PILIHAN = ["Harian", "Scalping", "Cek Posisi"]
+KUNCI = {"harian": 0, "scalping": 1, "posisi": 2}
+awal = PILIHAN[KUNCI.get(st.query_params.get("mode", "harian"), 0)]
 if hasattr(st, "segmented_control"):
     mode = st.segmented_control("Mode", PILIHAN, default=awal, label_visibility="collapsed")
 else:
     mode = st.radio("Mode", PILIHAN, index=PILIHAN.index(awal), horizontal=True,
                     label_visibility="collapsed")
 mode = mode or awal
-scalping = mode == PILIHAN[1]
 try:
-    st.query_params["mode"] = "scalping" if scalping else "harian"
+    st.query_params["mode"] = list(KUNCI)[PILIHAN.index(mode)]
 except Exception:
     pass
-
-if st.button("🔄 Refresh", use_container_width=True):
-    muat_ihsg.clear()
-    (muat_scalping if scalping else muat_harian).clear()
-    st.rerun()
 
 modal = qp_int("modal", 5_000_000)
 kas = qp_int("kas", 1_500_000)
 dana = max(0, kas - modal * CADANGAN / 100)
-
-SYARIAH = daftar_aktif(FOLDER / "des") or daftar_aktif(FOLDER)
-if not SYARIAH:
-    st.error("Daftar saham syariah belum ada di folder daftar_syariah.")
-    st.stop()
-
-with st.spinner("Menyaring saham syariah paling likuid (pertama kali ±1–2 menit)..."):
-    try:
-        likuid = peringkat_likuid(tuple(SYARIAH))
-    except Exception:
-        likuid = []
-if not likuid:
-    st.error("Data harga gagal dimuat. Coba Refresh beberapa saat lagi.")
-    st.stop()
-
-ihsg = None
-try:
-    ihsg = muat_ihsg()
-    lemah = bool(ihsg["bawah_ema20"])
-    st.markdown(
-        f'<div class="ihsg {"lemah" if lemah else "ok"}">IHSG {rp(ihsg["harga"])} '
-        f'({ihsg["chg"]:+.2f}%) · '
-        + ("di bawah EMA20 → pasar lemah, tidak ada BELI baru" if lemah
-           else "di atas EMA20 → pasar sehat") + "</div>", unsafe_allow_html=True)
-except Exception:
-    lemah = False
-    st.caption("IHSG gagal dimuat; filter IHSG dilewati.")
-
 sekarang = dt.datetime.now(WIB)
 
-# ================= HARIAN =================
-if not scalping:
-    with st.spinner("Menghitung sinyal Harian..."):
-        semua = muat_harian(tuple(likuid[:N_HARIAN]))
-        baris = nilai_harian(semua, lemah)
-    if not baris:
-        st.info("Belum ada data sinyal. Coba Refresh.")
-        st.stop()
-    tgl = max(b["tgl"] for b in baris).date()
-    sementara = (tgl == sekarang.date() and sekarang.weekday() < 5
-                 and dt.time(9, 0) <= sekarang.time() < dt.time(16, 15))
-    n_beli = sum(b["status"] == "BELI" for b in baris)
-    st.caption(f"Data penutupan {HARI[tgl.weekday()]} {tgl:%d-%m-%Y}"
-               + (" · SEMENTARA, final setelah 16:15" if sementara else "")
-               + f" · {len(semua)} saham DES terlikuid")
-    if n_beli == 0:
-        st.markdown('<div class="kosong">✅ <b>Tidak ada BELI malam ini.</b> Kartu di bawah '
-                    'adalah calon terkuat, belum untuk dibeli.</div>', unsafe_allow_html=True)
-
-    html = []
-    for no, b in enumerate(baris[:JUMLAH_TAMPIL], 1):
-        b["info"] = (f"Potensi <b>{b['potensi']}</b>/100 · Tren {b['tren']}/8 · RS {b['rs'] if b['rs'] is not None else '-'} · "
-                     f"Volume {b['vol']:.1f}x" + (" · ⚠️ tambang" if b["tambang"] else ""))
-        lot_html = ""
-        if b["status"] == "BELI":
-            label = "Harga Beli (±buka)"
-            ket = "Beli pada:<br><b>Buka besok pagi</b>"
-            rugi_lot = (b["beli"] - b["sl"]) * 100 + b["beli"] * 100 * 0.004
-            lot_r = math.floor(modal * RISIKO / 100 / rugi_lot) if rugi_lot > 0 else 0
-            lot_d = math.floor(min(dana, modal * MAKS_SAHAM / 100) / (b["beli"] * 100 * 1.0015))
-            lot = max(0, min(lot_r, lot_d))
-            batas = (dt.datetime.combine(tgl, dt.time()) + dt.timedelta(days=14)).date()
-            lot_html = (f'<div class="lot">Beli {lot} lot (≈Rp {rp(lot * b["beli"] * 100)}) · '
-                        f'pasang SL & TP setelah match · belum kena s/d ±{batas:%d-%m} → jual</div>'
-                        if lot > 0 else
-                        '<div class="lot">Dana/risiko tidak cukup untuk 1 lot — lewati.</div>')
-        elif b["status"] == "SIAP":
-            label = "Zona Antre"
-            ket = f"<b>Jangan beli dulu</b><br>{b['catatan']}"
-        else:
-            label = "Zona Tunggu"
-            ket = f"<b>Belum beli</b><br>{b['catatan']}"
-        html.append(kartu(no, b, label, ket, lot_html))
-    st.markdown("".join(html), unsafe_allow_html=True)
-    st.caption("BELI hijau = harga sudah memantul dan masih di harga wajar → beli di harga buka "
-               "besok, TP 2x risiko (backtest 3 tahun +2,86%/transaksi; 1 tahun terakhir +2,53%). "
-               "Harga buka di atas TP / di bawah SL → batal. "
-               "SIAP biru & PANTAU kuning = belum boleh dibeli.")
-
-# ================= SCALPING =================
+if mode == "Cek Posisi":
+    tab_cek_posisi()
 else:
-    kode_s = tuple(likuid[:N_SCALPING])
-    with st.spinner(f"Mengambil data 15 menit {len(kode_s)} saham..."):
-        data = muat_scalping(kode_s)
-    hasil = []
-    for k, (d, i) in data.items():
+    scalping = mode == "Scalping"
+    if st.button("🔄 Muat ulang data", use_container_width=True):
+        muat_ihsg.clear()
+        (muat_scalping if scalping else muat_harian).clear()
+        st.rerun()
+
+    SYARIAH = daftar_aktif(FOLDER / "des") or daftar_aktif(FOLDER)
+    if not SYARIAH:
+        st.error("Daftar saham syariah belum ada di folder daftar_syariah.")
+        st.stop()
+    with st.spinner("Menyaring saham syariah paling likuid (pertama kali ±1–2 menit)..."):
         try:
-            h = analisis(k, d, i, modal, RISIKO, ihsg=ihsg,
-                         dana=max(0, min(dana, modal * MAKS_SAHAM / 100)))
+            likuid = peringkat_likuid(tuple(SYARIAH))
         except Exception:
-            continue
-        if h.get("Status") not in ("BELI", "TUNGGU", "PANTAU", "HINDARI"):
-            continue
-        liar = gerak_liar(d) if d is not None and len(d) > 2 else 0.0
-        catatan = h.get("Catatan", "")
-        if liar > LIAR_BATAS and h["Status"] in ("BELI", "TUNGGU"):
-            h["Status"] = "PANTAU"
-            catatan = f"saham liar ±{liar:.0f}%/hari"
-        hasil.append({
-            "kode": k, "status": h["Status"], "harga": h["Harga"], "chg": h["Chg%"],
-            "beli": h["_entry"], "sl": h["Stop"], "tp": h["TP1"], "lot": h["Lot"],
-            "skor": h["Skor"], "rs": h.get("vs IHSG"), "catatan": catatan,
-            "info": (f"Skor {h['Skor']} · VWAP {rp(h['VWAP'])} · RSI {h['RSI_i']:.0f}"
-                     + (" · ⚠️ tambang" if k in TAMBANG else "")),
-            "data": h.get("Data", ""),
-            "potensi": potensi_scalping(h, liar),
-        })
-        hasil[-1]["info"] = f"Potensi <b>{hasil[-1]['potensi']}</b>/100 · " + hasil[-1]["info"]
-    urut = {"BELI": 0, "TUNGGU": 1, "PANTAU": 2, "HINDARI": 3}
-    hasil.sort(key=lambda b: (urut[b["status"]], -b["potensi"]))
-    if not hasil:
-        st.info("Data 15 menit belum tersedia. Coba Refresh.")
+            likuid = []
+    if not likuid:
+        st.error("Data harga gagal dimuat. Coba muat ulang beberapa saat lagi.")
         st.stop()
 
-    buka = (sekarang.weekday() < 5 and dt.time(9, 0) <= sekarang.time() <= dt.time(16, 0))
-    st.caption(f"Data 15 menit terakhir: {hasil[0]['data']} (tertunda ±15 menit)"
-               + ("" if buka else " · bursa TUTUP, ini posisi sesi terakhir"))
-    if not any(b["status"] == "BELI" for b in hasil):
-        st.markdown('<div class="kosong">⏸️ <b>Tidak ada BELI scalping saat ini.</b> '
-                    'Kartu di bawah adalah calon terkuat.</div>', unsafe_allow_html=True)
+    ihsg = None
+    try:
+        ihsg = muat_ihsg()
+        lemah = bool(ihsg["bawah_ema20"])
+        ihsg_txt = f'{rp(ihsg["harga"])} ({ihsg["chg"]:+.2f}%)'
+    except Exception:
+        lemah, ihsg_txt = False, "-"
 
-    html = []
-    for no, b in enumerate(hasil[:JUMLAH_TAMPIL], 1):
-        lot_html = ""
-        if b["status"] == "BELI":
-            ket = "Antre beli sekarang<br><b>berlaku 1 jam</b>"
-            lot_html = (f'<div class="lot">Antre {b["lot"]} lot @{rp(b["beli"])} · tidak match '
-                        f'1 jam → batal · belum kena s/d 15:45 → jual</div>' if b["lot"] > 0 else
-                        '<div class="lot">Dana/risiko tidak cukup untuk 1 lot — lewati.</div>')
-        elif b["status"] == "TUNGGU":
-            ket = f"<b>Hampir</b><br>{b['catatan']}"
+    # ================= HARIAN =================
+    if not scalping:
+        with st.spinner("Menghitung sinyal Harian..."):
+            semua = muat_harian(tuple(likuid[:N_HARIAN]))
+            baris = nilai_harian(semua, lemah)
+        if not baris:
+            st.info("Belum ada data sinyal. Coba muat ulang.")
+            st.stop()
+        tgl = max(b["tgl"] for b in baris).date()
+        sementara = (tgl == sekarang.date() and sekarang.weekday() < 5
+                     and dt.time(9, 0) <= sekarang.time() < dt.time(16, 15))
+        n_beli = sum(b["status"] == "BELI" for b in baris)
+        n_siap = sum(b["status"] == "SIAP" for b in baris)
+
+        if sementara:
+            banner("abu", "⏳ Bursa masih buka",
+                   "Data masih sementara. Keputusan final setelah 16:15 — buka lagi malam ini.")
+        elif n_beli:
+            banner("hijau", f"🟢 {n_beli} saham BELI besok pagi",
+                   "Beli di harga pembukaan, lalu langsung pasang Auto Order SL dan TP.")
+        elif lemah:
+            banner("merah", "🔴 Hari ini: JANGAN BELI",
+                   f"IHSG {ihsg_txt} di bawah EMA20 → pasar lemah. Simpan kas, cek lagi besok malam.")
         else:
-            ket = f"<b>Belum beli</b><br>{b['catatan'] or 'skor belum cukup'}"
-        html.append(kartu(no, b, "Antre Beli", ket, lot_html))
-    st.markdown("".join(html), unsafe_allow_html=True)
-    st.caption("BELI hijau = antre di VWAP/EMA9, TP +1% semua lot, SL wajib. Tidak menginap. "
-               "Backtest 60 hari tipis (+0,25%/transaksi): pakai lot kecil.")
+            banner("oranye", "🟠 Belum ada BELI",
+                   "Pasar sehat, tapi belum ada saham yang memantul di harga wajar. Cek lagi "
+                   "besok malam.")
+        chips([("Data", tgl_id(tgl)), ("BELI · SIAP", f"{n_beli} · {n_siap}"),
+               ("IHSG", ihsg_txt)])
+
+        tampil = baris[:JUMLAH_TAMPIL]
+        judul_ada = False
+        for no, b in enumerate(tampil, 1):
+            info = (f"Potensi {b['potensi']}/100 · Tren {b['tren']}/8 · RS "
+                    f"{b['rs'] if b['rs'] is not None else '-'} · Volume {b['vol']:.1f}x"
+                    + (" · ⚠️ tambang" if b["tambang"] else ""))
+            if b["status"] == "BELI":
+                if no == 1:
+                    st.markdown('<div class="h2">Beli besok pagi</div>', unsafe_allow_html=True)
+                rugi_lot = (b["beli"] - b["sl"]) * 100 + b["beli"] * 100 * 0.004
+                lot_r = math.floor(modal * RISIKO / 100 / rugi_lot) if rugi_lot > 0 else 0
+                lot_d = math.floor(min(dana, modal * MAKS_SAHAM / 100) / (b["beli"] * 100 * 1.0015))
+                lot = max(0, min(lot_r, lot_d))
+                rugi = -(b["beli"] * 1.0015 - b["sl"] * 0.9975) * 100 * lot
+                untung = (b["tp"] * 0.9975 - b["beli"] * 1.0015) * 100 * lot
+                sel = [("Beli besok (harga buka)", f"±{rp(b['beli'])}"),
+                       ("Jumlah", f"{lot} lot <small>{rb(lot * b['beli'] * 100).lstrip('+')}</small>"
+                        if lot else "—"),
+                       ("Stop Loss", f'<span class="mrh">{rp(b["sl"])}</span> '
+                                     f'<small>{pct(b["sl"], b["beli"])}</small>'),
+                       ("Take Profit", f'<span class="hjs">{rp(b["tp"])}</span> '
+                                       f'<small>{pct(b["tp"], b["beli"])}</small>')]
+                uang = (f'<div class="uang"><div>Rugi maks<b class="mrh">{rb(rugi)}</b></div>'
+                        f'<div>Untung target<b class="hjs">{rb(untung)}</b></div></div>'
+                        if lot else "")
+                aksi = ("Harga buka di atas TP atau di bawah SL → <b>batal</b>." if lot else
+                        "<b>Dana/risiko tidak cukup untuk 1 lot — lewati.</b>")
+                st.markdown(kartu(no, b, sel, info=info, aksi=aksi, uang_html=uang),
+                            unsafe_allow_html=True)
+                if lot:
+                    batas = (dt.datetime.combine(tgl, dt.time()) + dt.timedelta(days=14)).date()
+                    st.code(f"{b['kode']}  BELI {lot} lot di harga pembukaan besok (±{rp(b['beli'])})\n"
+                            f"Setelah match → pasang Auto Order:\n"
+                            f"  SL  {rp(b['sl'])}  ({lot} lot)\n"
+                            f"  TP  {rp(b['tp'])}  ({lot} lot)\n"
+                            f"Belum kena s/d {batas:%d-%m} → jual", language=None)
+            else:
+                if not judul_ada:
+                    st.markdown('<div class="h2">Calon terkuat — belum dibeli</div>',
+                                unsafe_allow_html=True)
+                    judul_ada = True
+                siap = b["status"] == "SIAP"
+                sel = [("Harga sekarang", rp(b["harga"])),
+                       ("Zona antre" if siap else "Zona tunggu", rp(b["beli"])),
+                       ("Stop Loss", f'<span class="mrh">{rp(b["sl"])}</span>'),
+                       ("Take Profit", f'<span class="hjs">{rp(b["tp"])}</span>')]
+                aksi = (f"<b>Jangan beli dulu</b> — {b['catatan']}" if siap
+                        else f"Belum beli — <b>{b['catatan']}</b>")
+                st.markdown(kartu(no, b, sel, info=info, syarat_html=titik(b["_lolos"]),
+                                  aksi=aksi), unsafe_allow_html=True)
+        st.caption("BELI = harga sudah memantul dan masih di harga wajar → beli di harga buka "
+                   "besok, TP 2x risiko (backtest 3 tahun +2,86%/transaksi; 1 tahun terakhir "
+                   "+2,53%). SIAP & PANTAU = belum boleh dibeli.")
+
+    # ================= SCALPING =================
+    else:
+        kode_s = tuple(likuid[:N_SCALPING])
+        with st.spinner(f"Mengambil data 15 menit {len(kode_s)} saham..."):
+            data = muat_scalping(kode_s)
+        hasil = []
+        for k, (d, i) in data.items():
+            try:
+                h = analisis(k, d, i, modal, RISIKO, ihsg=ihsg,
+                             dana=max(0, min(dana, modal * MAKS_SAHAM / 100)))
+            except Exception:
+                continue
+            if h.get("Status") not in ("BELI", "TUNGGU", "PANTAU", "HINDARI"):
+                continue
+            liar = gerak_liar(d) if d is not None and len(d) > 2 else 0.0
+            catatan = h.get("Catatan", "")
+            if liar > LIAR_BATAS and h["Status"] in ("BELI", "TUNGGU"):
+                h["Status"] = "PANTAU"
+                catatan = f"saham liar ±{liar:.0f}%/hari"
+            hasil.append({
+                "kode": k, "status": h["Status"], "harga": h["Harga"], "chg": h["Chg%"],
+                "beli": h["_entry"], "sl": h["Stop"], "tp": h["TP1"], "lot": h["Lot"],
+                "catatan": catatan, "data": h.get("Data", ""),
+                "potensi": potensi_scalping(h, liar),
+                "info": (f"Skor {h['Skor']} · VWAP {rp(h['VWAP'])} · RSI {h['RSI_i']:.0f}"
+                         + (" · ⚠️ tambang" if k in TAMBANG else "")),
+            })
+        urut = {"BELI": 0, "TUNGGU": 1, "PANTAU": 2, "HINDARI": 3}
+        hasil.sort(key=lambda b: (urut[b["status"]], -b["potensi"]))
+        if not hasil:
+            st.info("Data 15 menit belum tersedia. Coba muat ulang.")
+            st.stop()
+        buka = sekarang.weekday() < 5 and dt.time(9, 0) <= sekarang.time() <= dt.time(16, 0)
+        n_beli = sum(b["status"] == "BELI" for b in hasil)
+        if not buka:
+            banner("abu", "⏸️ Bursa tutup",
+                   "Sinyal scalping hanya berlaku saat jam bursa. Kartu di bawah = posisi sesi "
+                   "terakhir, bukan untuk order besok.")
+        elif lemah:
+            banner("merah", "🔴 Jangan scalping", f"IHSG {ihsg_txt} di bawah EMA20 → pasar lemah.")
+        elif n_beli:
+            banner("hijau", f"🟢 {n_beli} saham BELI scalping",
+                   "Antre di harga Entry (berlaku 1 jam), TP +1%, jual sebelum 15:45.")
+        else:
+            banner("oranye", "🟠 Belum ada BELI scalping", "Tunggu, cek lagi 15–30 menit lagi.")
+        chips([("Data 15m", str(hasil[0]["data"]) or "-"), ("BELI", str(n_beli)),
+               ("IHSG", ihsg_txt)])
+        for no, b in enumerate(hasil[:JUMLAH_TAMPIL], 1):
+            sel = [("Harga sekarang", rp(b["harga"])), ("Antre beli", rp(b["beli"])),
+                   ("Stop Loss", f'<span class="mrh">{rp(b["sl"])}</span>'),
+                   ("Take Profit", f'<span class="hjs">{rp(b["tp"])}</span>')]
+            if b["status"] == "BELI":
+                aksi = (f"<b>Antre {b['lot']} lot @{rp(b['beli'])}</b> · tidak match 1 jam → "
+                        "batal · belum kena s/d 15:45 → jual" if b["lot"] > 0 else
+                        "<b>Dana/risiko tidak cukup untuk 1 lot — lewati.</b>")
+            elif b["status"] == "TUNGGU":
+                aksi = f"Hampir — <b>{b['catatan']}</b>"
+            else:
+                aksi = f"Belum beli — <b>{b['catatan'] or 'skor belum cukup'}</b>"
+            st.markdown(kartu(no, b, sel, info=f"Potensi {b['potensi']}/100 · " + b["info"],
+                              aksi=aksi), unsafe_allow_html=True)
+        st.caption("Scalping: antre di VWAP/EMA9, TP +1% semua lot, SL wajib, tidak menginap. "
+                   "Backtest 60 hari tipis — pakai lot kecil.")
 
 # ---------------- Pengaturan modal ----------------
 with st.expander("⚙️ Modal (untuk hitung lot)"):
@@ -360,7 +575,8 @@ with st.expander("⚙️ Modal (untuk hitung lot)"):
 
 with st.expander("📲 Pasang di layar utama HP"):
     st.markdown("Chrome: ketuk **⋮** → **Tambahkan ke layar utama**. App terbuka seperti "
-                "aplikasi biasa. Simpan setelah mengisi Modal agar angka modal ikut tersimpan.")
+                "aplikasi biasa. Simpan setelah mengisi Modal & Cek Posisi agar isinya ikut "
+                "tersimpan.")
 
-st.caption("Tabel lengkap & Backtest: menu ☰ kiri atas → Versi lengkap. "
-           "Bukan ajakan jual/beli; selalu cek ulang sebelum transaksi.")
+st.caption("Tabel lengkap & Backtest: menu » kiri atas → Versi lengkap. Bukan ajakan jual/beli; "
+           "selalu cek ulang sebelum transaksi.")
