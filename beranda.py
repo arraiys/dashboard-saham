@@ -48,21 +48,21 @@ html, body, [class*="css"], .stMarkdown, .stCaption, button, input, textarea {
 [data-testid="stToolbar"], [data-testid="stToolbarActions"], .stDeployButton {display:none !important;}
 header[data-testid="stHeader"] {background: transparent;}
 .block-container {padding-top: 3.2rem; padding-bottom: 3rem; max-width: 520px;}
-.judul {font-size: 1.6rem; font-weight: 800; letter-spacing: -.3px; margin: 0; color: var(--teks);}
-.subjudul {color: var(--redup); font-size: .85rem; margin: .1rem 0 .8rem;}
+.judul {font-size: 2.05rem; font-weight: 800; letter-spacing: -.3px; margin: 0; color: var(--teks);}
+.subjudul {color: var(--redup); font-size: 1rem; margin: .1rem 0 .8rem;}
 .banner {border-radius: 16px; padding: .85rem 1rem; margin: .2rem 0 .7rem;}
-.banner .b1 {font-size: 1.05rem; font-weight: 800;}
-.banner .b2 {font-size: .82rem; margin-top: .2rem; opacity: .9; line-height: 1.35;}
+.banner .b1 {font-size: 1.25rem; font-weight: 800;}
+.banner .b2 {font-size: .98rem; margin-top: .2rem; opacity: .9; line-height: 1.35;}
 .banner.merah {background: rgba(239,68,68,.13); border: 1px solid rgba(239,68,68,.45); color: #FCA5A5;}
 .banner.hijau {background: rgba(34,197,94,.13); border: 1px solid rgba(34,197,94,.45); color: #86EFAC;}
 .banner.oranye {background: rgba(245,158,11,.12); border: 1px solid rgba(245,158,11,.45); color: #FCD34D;}
 .banner.abu {background: var(--card); border: 1px solid var(--line); color: var(--redup);}
 .ringkas {display: flex; gap: .45rem; margin-bottom: 1rem;}
 .chip {flex: 1; background: var(--card); border-radius: 12px; padding: .5rem .65rem; min-width: 0;}
-.chip .l {color: var(--samar); font-size: .7rem;}
-.chip .v {font-size: .88rem; font-weight: 700; color: var(--teks); margin-top: .1rem;
-          white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
-.h2 {font-size: .75rem; font-weight: 700; color: var(--redup); text-transform: uppercase;
+.chip .l {color: var(--samar); font-size: .82rem;}
+.chip .v {font-size: 1.05rem; font-weight: 700; color: var(--teks); margin-top: .1rem;
+          line-height: 1.25; overflow-wrap: anywhere;}
+.h2 {font-size: .9rem; font-weight: 700; color: var(--redup); text-transform: uppercase;
      letter-spacing: .8px; margin: .5rem .1rem .55rem;}
 .kartu {background: var(--card); border-radius: 18px; padding: 1rem 1rem .85rem; margin-bottom: .75rem;
         border-left: 4px solid var(--oranye); color: var(--teks);}
@@ -71,41 +71,46 @@ header[data-testid="stHeader"] {background: transparent;}
 .kartu.SIAP, .kartu.TUNGGU {border-left-color: var(--biru);}
 .kartu.HINDARI {border-left-color: var(--samar);}
 .atas {display: flex; justify-content: space-between; align-items: flex-start; gap: .5rem;}
-.kode {font-size: 1.5rem; font-weight: 800; letter-spacing: .3px; line-height: 1.1;}
-.no {color: var(--samar); font-size: .8rem; font-weight: 700; margin-right: .3rem;}
-.nama {color: var(--samar); font-size: .76rem; margin-top: .1rem;}
-.pill {font-size: .74rem; font-weight: 800; padding: .3rem .7rem; border-radius: 999px;
+.kode {font-size: 1.85rem; font-weight: 800; letter-spacing: .3px; line-height: 1.1;}
+.no {color: var(--samar); font-size: .95rem; font-weight: 700; margin-right: .3rem;}
+.nama {color: var(--samar); font-size: .92rem; margin-top: .1rem;}
+.pill {font-size: .9rem; font-weight: 800; padding: .3rem .7rem; border-radius: 999px;
        letter-spacing: .5px; white-space: nowrap;}
 .pill.BELI {background: var(--hijau); color: #052E16;}
 .pill.SIAP, .pill.TUNGGU {background: rgba(59,130,246,.18); color: #93C5FD;}
 .pill.PANTAU {background: rgba(245,158,11,.16); color: #FBBF24;}
 .pill.HINDARI {background: rgba(100,116,139,.2); color: var(--redup);}
 .grid {display: grid; grid-template-columns: 1fr 1fr; gap: .55rem .8rem; margin: .8rem 0 .6rem;}
-.grid .l {color: var(--samar); font-size: .7rem;}
-.grid .v {font-size: 1.2rem; font-weight: 800; margin-top: .05rem; font-variant-numeric: tabular-nums;}
-.grid .v small {font-size: .74rem; font-weight: 600; color: var(--redup);}
+.grid .l {color: var(--samar); font-size: .86rem;}
+.grid .v {font-size: 1.5rem; font-weight: 800; margin-top: .05rem; font-variant-numeric: tabular-nums;}
+.grid .v small {font-size: .88rem; font-weight: 600; color: var(--redup);}
 .mrh {color: #F87171 !important;} .hjs {color: #4ADE80 !important;}
-.syarat {display: flex; align-items: center; gap: .3rem; font-size: .74rem; color: var(--redup);}
-.dot {width: 9px; height: 9px; border-radius: 50%; background: var(--line); display: inline-block;}
+.syarat {display: flex; align-items: center; gap: .35rem; font-size: .9rem; color: var(--redup);}
+.dot {width: 11px; height: 11px; border-radius: 50%; background: var(--line); display: inline-block;}
 .dot.ok {background: var(--hijau);}
-.aksi {margin-top: .6rem; padding-top: .6rem; border-top: 1px solid var(--line); font-size: .8rem;
+.aksi {margin-top: .6rem; padding-top: .6rem; border-top: 1px solid var(--line); font-size: .97rem;
        color: var(--redup); line-height: 1.35;}
 .aksi b {color: var(--teks);}
 .uang {display: flex; gap: .5rem; margin-top: .55rem;}
 .uang div {flex: 1; background: var(--card2); border-radius: 10px; padding: .45rem .6rem;
-           font-size: .72rem; color: var(--redup);}
-.uang b {display: block; font-size: .95rem; margin-top: .1rem;}
+           font-size: .86rem; color: var(--redup);}
+.uang b {display: block; font-size: 1.12rem; margin-top: .1rem;}
 .pos {background: var(--card); border-radius: 14px; padding: .75rem .9rem; margin-bottom: .5rem;
       display: flex; justify-content: space-between; align-items: center; gap: .6rem;
       border-left: 4px solid var(--line);}
 .pos.bahaya {border-left-color: var(--merah);} .pos.aman {border-left-color: var(--hijau);}
 .pos.waspada {border-left-color: var(--oranye);} .pos.untung {border-left-color: var(--biru);}
-.pos .k {font-weight: 800; font-size: 1rem; color: var(--teks);}
-.pos .d {color: var(--samar); font-size: .74rem; margin-top: .1rem; line-height: 1.35;}
-.st_ {font-size: .76rem; font-weight: 700; text-align: right; line-height: 1.35; white-space: nowrap;}
+.pos .k {font-weight: 800; font-size: 1.2rem; color: var(--teks);}
+.pos .d {color: var(--samar); font-size: .9rem; margin-top: .1rem; line-height: 1.35;}
+.st_ {font-size: .92rem; font-weight: 700; text-align: right; line-height: 1.35; white-space: nowrap;}
 .st_.bahaya {color: #F87171;} .st_.aman {color: #4ADE80;} .st_.waspada {color: #FBBF24;}
 .st_.untung {color: #93C5FD;}
-.kecil {color: var(--samar); font-size: .74rem; line-height: 1.4;}
+.kecil {color: var(--samar); font-size: .9rem; line-height: 1.4;}
+/* Teks bawaan Streamlit sedikit lebih besar */
+[data-testid="stCaptionContainer"], .stCaption {font-size: .95rem !important;}
+.stButton button p, [data-testid="stBaseButton-segmented_control"] p,
+[data-testid="stBaseButton-segmented_controlActive"] p, .stTabs button p {font-size: 1.08rem !important;}
+[data-testid="stExpander"] summary p {font-size: 1.02rem !important;}
 /* Kartu warna terang di atas latar gelap */
 .kartu, .pos {--card:#FBF6EC; --card2:#F3ECDD; --line:#E8DFCC; --teks:#2B2A27;
               --redup:#5E5A52; --samar:#857F73; color: var(--teks);
@@ -199,7 +204,7 @@ def kartu(no, b, sel, info="", syarat_html="", aksi="", uang_html=""):
 <div class="kartu {b['status']}">
   <div class="atas">
     <div><span class="no">#{no}</span><span class="kode">{b['kode']}</span>
-      <span class="{kelas_chg}" style="font-size:.85rem;font-weight:700;margin-left:.35rem">
+      <span class="{kelas_chg}" style="font-size:1.05rem;font-weight:700;margin-left:.4rem">
       {b['chg']:+.1f}%</span>
       <div class="nama">{nama}</div></div>
     <div class="pill {b['status']}">{b['status']}</div>
