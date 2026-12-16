@@ -48,7 +48,7 @@ html, body, [class*="css"], .stMarkdown, .stCaption, button, input, textarea {
 [data-testid="stToolbar"], [data-testid="stToolbarActions"], .stDeployButton {display:none !important;}
 header[data-testid="stHeader"] {background: transparent;}
 .block-container {padding-top: 3.2rem; padding-bottom: 3rem; max-width: 520px;}
-.judul {font-size: 2.05rem; font-weight: 800; letter-spacing: -.3px; margin: 0; color: var(--teks);}
+.judul {font-size: 2.6rem; line-height: 1.15; font-weight: 800; letter-spacing: -.3px; margin: 0; color: var(--teks);}
 .subjudul {color: var(--redup); font-size: 1rem; margin: .1rem 0 .8rem;}
 .banner {border-radius: 16px; padding: .85rem 1rem; margin: .2rem 0 .7rem;}
 .banner .b1 {font-size: 1.25rem; font-weight: 800;}
