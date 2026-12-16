@@ -284,7 +284,8 @@ if not scalping:
         html.append(kartu(no, b, label, ket, lot_html))
     st.markdown("".join(html), unsafe_allow_html=True)
     st.caption("BELI hijau = pantulan terkonfirmasi, beli di harga buka besok, TP 2x risiko "
-               "(backtest terbaik +1,9%/transaksi). Harga buka di atas TP / di bawah SL → batal. "
+               "hanya di harga wajar (backtest 3 tahun +2,86%/transaksi; 1 tahun terakhir +2,53%). "
+               "Harga buka di atas TP / di bawah SL → batal. "
                "SIAP biru & PANTAU kuning = belum boleh dibeli.")
 
 # ================= SCALPING =================

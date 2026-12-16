@@ -172,7 +172,7 @@ with st.sidebar:
             qp_set(antre2=PILIHAN_ANTRE.index(cara_antre))
             pantulan = cara_antre.startswith("Tunggu pantulan")
             wajib_wajar = st.checkbox(
-                "Hanya BELI di harga wajar", value=bool(qp_int("wajar", 0, 0, 1)),
+                "Hanya BELI di harga wajar", value=bool(qp_int("wajar", 1, 0, 1)),
                 help="Harga wajar = paling jauh 1,5x ATR di atas EMA20. Kalau harga sudah lari "
                      "lebih jauh (MAHAL), BELI diturunkan ke PANTAU sampai harga turun.")
             qp_set(wajar=int(wajib_wajar))
@@ -203,7 +203,7 @@ with st.sidebar:
         hanya_beli, hindari_liar = False, True
         mode_analisa, periode, atr_sl = "Harian (swing)", "1y", 1.5
         pakai_pullback, cara_antre, pantulan = True, "Tunggu pantulan", True
-        wajib_wajar, rr1, rr2, tt_min, maks_sl = False, 1.0, 2.0, 7, 8
+        wajib_wajar, rr1, rr2, tt_min, maks_sl = True, 1.0, 2.0, 7, 8
         st.caption("Tampilan sederhana: 60 saham DES paling likuid • cara beli 'tunggu "
                    "pantulan' + IHSG di atas EMA20 • TP 2x risiko (hasil backtest terbaik).")
 
@@ -465,7 +465,7 @@ if mode_analisa.startswith("Backtest"):
             from backtest import simulasi_portofolio, uji_luar_sampel  # noqa: E402
 
             # ---------- 1. Uji data baru ----------
-            st.markdown("### 1️⃣ Uji data baru (1 tahun terakhir)")
+            st.markdown("### 1. Uji data baru (1 tahun terakhir)")
             latih, uji, potong = uji_luar_sampel(tr)
             if latih and uji:
                 u1, u2 = st.columns(2)
@@ -494,7 +494,7 @@ if mode_analisa.startswith("Backtest"):
                            "sedikit lebih bagus dari kenyataan.")
 
             # ---------- 2. Simulasi portofolio ----------
-            st.markdown("### 2️⃣ Simulasi rekening dengan modal Anda")
+            st.markdown("### 2. Simulasi rekening dengan modal Anda")
             s1, s2, s3 = st.columns(3)
             modal_sim = s1.number_input("Modal awal (Rp)", 500_000, 10_000_000_000,
                                         int(modal), 100_000, format="%d")

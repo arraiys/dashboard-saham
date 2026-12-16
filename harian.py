@@ -1,6 +1,7 @@
 """
 harian.py — mesin sinyal mode Harian (swing) dengan setelan TERKUNCI di hasil backtest terbaik
-(DES likuid 60 saham, 9 Des 2026: pullback 0,5x ATR + tunggu pantulan + IHSG > EMA20 + TP 2x risiko).
+(DES likuid 60 saham, 16 Des 2026: pullback 0,5x ATR + tunggu pantulan + IHSG > EMA20 + harga wajar
+≤1,5x ATR di atas EMA20 + TP 2x risiko → +2,86%/transaksi dari 40; 1 tahun terakhir +2,53% dari 20).
 
 Logika sama dengan tampilan lama (pages/), hanya dipisah agar bisa dipakai app.py versi HP.
 """
@@ -83,6 +84,9 @@ def nilai_harian(semua: dict, ihsg_lemah: bool) -> list:
                 sinyal = "PANTAU"
             elif liar > LIAR_BATAS or r["risiko_%"] > MAKS_SL or r["entry"] <= r["stop_loss"]:
                 sinyal = "PANTAU"
+            elif regang > MAKS_REGANG:
+                sinyal = "PANTAU"
+                catatan = "Harga MAHAL: tunggu turun ke zona wajar"
             elif ihsg_lemah:
                 sinyal = "PANTAU"
                 catatan = "Ditahan: IHSG di bawah EMA20"
@@ -90,7 +94,7 @@ def nilai_harian(semua: dict, ihsg_lemah: bool) -> list:
             sinyal = "SIAP"
             catatan = f"Tunggu turun ke ≤{r['entry']:,.0f} lalu tutup hijau".replace(",", ".")
 
-        p = cek_pantulan(d, ATR_SL, TT_MIN, MAKS_SL, True)
+        p = cek_pantulan(d, ATR_SL, TT_MIN, MAKS_SL, True, wajar=True)
         harga_beli, sl, tp = r["entry"], r["stop_loss"], r["tp2"]
         if p and not ihsg_lemah:
             risiko_p = r["harga"] - p["sl"]
