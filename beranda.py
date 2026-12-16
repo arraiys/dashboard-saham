@@ -64,7 +64,7 @@ header[data-testid="stHeader"] {background: transparent;}
           line-height: 1.25; overflow-wrap: anywhere;}
 .h2 {font-size: .9rem; font-weight: 700; color: var(--redup); text-transform: uppercase;
      letter-spacing: .8px; margin: .5rem .1rem .55rem;}
-.kartu {background: var(--card); border-radius: 18px; padding: 1rem 1rem .85rem; margin-bottom: .75rem;
+.kartu {background: var(--card); border-radius: 18px; padding: .75rem .9rem .65rem; margin-bottom: .6rem;
         border-left: 4px solid var(--oranye); color: var(--teks);}
 .kartu.BELI {border-left-color: var(--hijau);
              background: linear-gradient(135deg, rgba(34,197,94,.12), var(--card) 55%);}
@@ -73,29 +73,30 @@ header[data-testid="stHeader"] {background: transparent;}
 .atas {display: flex; justify-content: space-between; align-items: flex-start; gap: .5rem;}
 .kode {font-size: 1.85rem; font-weight: 800; letter-spacing: .3px; line-height: 1.1;}
 .no {color: var(--samar); font-size: .95rem; font-weight: 700; margin-right: .3rem;}
-.nama {color: var(--samar); font-size: .92rem; margin-top: .1rem;}
+.nama {color: var(--samar); line-height: 1.2; font-size: .92rem; margin-top: .1rem;}
 .pill {font-size: .9rem; font-weight: 800; padding: .3rem .7rem; border-radius: 999px;
        letter-spacing: .5px; white-space: nowrap;}
 .pill.BELI {background: var(--hijau); color: #052E16;}
 .pill.SIAP, .pill.TUNGGU {background: rgba(59,130,246,.18); color: #93C5FD;}
 .pill.PANTAU {background: rgba(245,158,11,.16); color: #FBBF24;}
 .pill.HINDARI {background: rgba(100,116,139,.2); color: var(--redup);}
-.grid {display: grid; grid-template-columns: 1fr 1fr; gap: .55rem .8rem; margin: .8rem 0 .6rem;}
+.grid {display: grid; grid-template-columns: 1fr 1fr; gap: .25rem .8rem; margin: .45rem 0 .35rem;}
+.grid .l, .grid .v {line-height: 1.15;}
 .grid .l {color: var(--samar); font-size: .86rem;}
-.grid .v {font-size: 1.5rem; font-weight: 800; margin-top: .05rem; font-variant-numeric: tabular-nums;}
+.grid .v {font-size: 1.5rem; font-weight: 800; margin-top: 0; font-variant-numeric: tabular-nums;}
 .grid .v small {font-size: .88rem; font-weight: 600; color: var(--redup);}
 .mrh {color: #F87171 !important;} .hjs {color: #4ADE80 !important;}
 .syarat {display: flex; align-items: center; gap: .35rem; font-size: .9rem; color: var(--redup);}
 .dot {width: 11px; height: 11px; border-radius: 50%; background: var(--line); display: inline-block;}
 .dot.ok {background: var(--hijau);}
-.aksi {margin-top: .6rem; padding-top: .6rem; border-top: 1px solid var(--line); font-size: .97rem;
-       color: var(--redup); line-height: 1.35;}
+.aksi {margin-top: .4rem; padding-top: .4rem; border-top: 1px solid var(--line); font-size: .97rem;
+       color: var(--redup); line-height: 1.28;}
 .aksi b {color: var(--teks);}
-.uang {display: flex; gap: .5rem; margin-top: .55rem;}
+.uang {display: flex; gap: .5rem; margin-top: .35rem;}
 .uang div {flex: 1; background: var(--card2); border-radius: 10px; padding: .45rem .6rem;
            font-size: .86rem; color: var(--redup);}
 .uang b {display: block; font-size: 1.12rem; margin-top: .1rem;}
-.pos {background: var(--card); border-radius: 14px; padding: .75rem .9rem; margin-bottom: .5rem;
+.pos {background: var(--card); border-radius: 14px; padding: .6rem .85rem; margin-bottom: .45rem;
       display: flex; justify-content: space-between; align-items: center; gap: .6rem;
       border-left: 4px solid var(--line);}
 .pos.bahaya {border-left-color: var(--merah);} .pos.aman {border-left-color: var(--hijau);}
@@ -211,7 +212,7 @@ def kartu(no, b, sel, info="", syarat_html="", aksi="", uang_html=""):
   </div>
   <div class="grid">{grid}</div>
   {uang_html}{syarat_html}
-  {f'<div class="kecil" style="margin-top:.45rem">{info}</div>' if info else ''}
+  {f'<div class="kecil" style="margin-top:.25rem;line-height:1.3">{info}</div>' if info else ''}
   {f'<div class="aksi">{aksi}</div>' if aksi else ''}
 </div>""")
 
