@@ -117,38 +117,41 @@ header[data-testid="stHeader"] {background: transparent;}
               --redup:#374151; --samar:#6B7280; color: var(--teks);
               box-shadow: 0 2px 10px rgba(0,0,0,.18);}
 .pos {background: #FFFFFF;}
-.kartu {border-left: none !important; border-radius: 16px; padding: 1rem 1.15rem .9rem;
-        margin-bottom: .7rem; background: linear-gradient(90deg, #FDF1DC 0%, #FFFBF3 100%);}
+.kartu {border-left: none !important; border-radius: 14px; padding: .8rem .95rem .7rem;
+        margin-bottom: .6rem; background: linear-gradient(90deg, #FDF1DC 0%, #FFFBF3 100%);}
 .kartu.BELI {background: linear-gradient(90deg, #DDF7E6 0%, #F5FDF8 100%);}
 .kartu.SIAP, .kartu.TUNGGU {background: linear-gradient(90deg, #E1ECFE 0%, #F6F9FF 100%);}
 .kartu.HINDARI {background: linear-gradient(90deg, #EEF0F3 0%, #FAFAFB 100%);}
-.kartu .kode {font-size: 1.95rem; font-weight: 800; letter-spacing: -.2px; color: #0B0F19;}
-.kartu .no {font-size: .95rem; color: #9CA3AF;}
-.kartu .chgk {font-size: 1.45rem; font-weight: 800; white-space: nowrap;}
-.kartu .nama {font-size: 1.02rem; color: #1F2937; margin-top: .15rem;}
+.kartu .kode {font-size: 1.5rem; font-weight: 800; letter-spacing: -.2px; color: #0B0F19;}
+.kartu .no {font-size: .8rem; color: #9CA3AF;}
+.kartu .chgk {font-size: 1.1rem; font-weight: 800; white-space: nowrap;}
+.kartu .nama {font-size: .86rem; color: #1F2937; margin-top: .05rem;}
 .kartu .harga2 {display: flex; justify-content: space-around; text-align: center;
-                margin: .75rem 0 .35rem; gap: .5rem;}
-.kartu .harga2 .l {font-size: .95rem; color: #374151;}
-.kartu .harga2 .v {font-size: 2rem; font-weight: 800; letter-spacing: -.5px; color: #0B0F19;
+                margin: .5rem 0 .25rem; gap: .5rem;}
+.kartu .harga2 .l {font-size: .8rem; color: #374151;}
+.kartu .harga2 .v {font-size: 1.55rem; font-weight: 800; letter-spacing: -.5px; color: #0B0F19;
                    line-height: 1.15; font-variant-numeric: tabular-nums;}
-.kartu .level2 {display: flex; justify-content: space-around; font-size: 1rem; color: #374151;
-                margin-bottom: .35rem;}
-.kartu .level2 b {font-size: 1.12rem;}
+.kartu .level2 {display: flex; justify-content: space-around; font-size: .84rem; color: #374151;
+                margin-bottom: .25rem;}
+.kartu .level2 b {font-size: .95rem;}
 .kartu .bawah2 {display: flex; justify-content: space-between; align-items: center; gap: .7rem;
-                margin-top: .55rem; padding-top: .65rem; border-top: 1px solid rgba(0,0,0,.1);}
-.kartu .badge2 {color: #FFFFFF; font-weight: 800; font-size: 1.25rem; border-radius: 10px;
-                padding: .45rem .95rem; white-space: nowrap; letter-spacing: .3px;}
+                margin-top: .4rem; padding-top: .5rem; border-top: 1px solid rgba(0,0,0,.1);}
+.kartu .badge2 {color: #FFFFFF; font-weight: 800; font-size: .98rem; border-radius: 9px;
+                padding: .35rem .75rem; white-space: nowrap; letter-spacing: .3px;}
 .kartu .badge2.BELI {background: #1FA34A;}
 .kartu .badge2.SIAP, .kartu .badge2.TUNGGU {background: #2563EB;}
 .kartu .badge2.PANTAU {background: #D97706;}
 .kartu .badge2.HINDARI {background: #9CA3AF;}
-.kartu .ket2 {text-align: right; font-size: .95rem; color: #1F2937; line-height: 1.3;}
-.kartu .ket2 b {font-size: 1.05rem; color: #0B0F19; font-weight: 800;}
+.kartu .ket2 {text-align: right; font-size: .8rem; color: #1F2937; line-height: 1.28;}
+.kartu .ket2 b {font-size: .88rem; color: #0B0F19; font-weight: 800;}
 .kartu .mrh, .pos .mrh {color: #DC2626 !important;}
 .kartu .hjs, .pos .hjs {color: #1FA34A !important;}
 .kartu .chgk.hjs {color: #22B573 !important;}
 .kartu .dot {background: #D1D5DB;} .kartu .dot.ok {background: #1FA34A;}
-.kartu .uang div {background: rgba(255,255,255,.7);}
+.kartu .uang div {background: rgba(255,255,255,.7); font-size: .74rem; padding: .35rem .5rem;}
+.kartu .uang b {font-size: .92rem;}
+.kartu .kecil {font-size: .78rem;}
+.kartu .syarat {font-size: .78rem;} .kartu .dot {width: 9px; height: 9px;}
 .pos .st_.bahaya {color: #DC2626;} .pos .st_.aman {color: #1FA34A;}
 .pos .st_.waspada {color: #D97706;} .pos .st_.untung {color: #2563EB;}
 </style>
