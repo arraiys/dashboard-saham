@@ -181,6 +181,7 @@ def uji_saham(kode, d, jenis, nilai, masuk_jenis="open", masuk_nilai=None, ihsg_
             if l[e] <= stop:
                 hasil.append({"Kode": kode, "Tgl beli": idx[e].date(), "Beli": masuk,
                               "Jual": stop, "Hari": 1, "Keluar": "SL",
+                              "Tgl jual": idx[e].date(),
                               "Turun maks %": (stop / masuk - 1) * 100,
                               "Hasil %": ((stop * (1 - FEE_JUAL)) / (masuk * (1 + FEE_BELI)) - 1) * 100})
                 bebas_mulai = e + 1
@@ -210,7 +211,8 @@ def uji_saham(kode, d, jenis, nilai, masuk_jenis="open", masuk_nilai=None, ihsg_
         hasil.append({"Kode": kode, "Tgl beli": idx[e].date(), "Beli": masuk,
                       "Jual": round(jual, 1), "Hasil %": bersih * 100,
                       "Turun maks %": (terendah / masuk - 1) * 100,
-                      "Hari": j_akhir - e + 1, "Keluar": ket})
+                      "Hari": j_akhir - e + 1, "Keluar": ket,
+                      "Tgl jual": idx[j_akhir].date()})
         bebas_mulai = j_akhir + 1
     return hasil
 
@@ -301,3 +303,85 @@ def cek_pantulan(df, atr_sl=1.5, tt_min=7, maks_sl=8, hindari_liar=True, mundur=
             return {"tgl": d.index[i], "sl": float(sl[i])}
         return None
     return None
+
+
+# ---------------------------------------------------------------------------
+# Uji data baru (out-of-sample) & simulasi portofolio
+# ---------------------------------------------------------------------------
+def uji_luar_sampel(tr: pd.DataFrame, hari_uji: int = 365):
+    """Pisahkan transaksi: 'latih' (sebelum tanggal potong) dan 'uji' (±1 tahun terakhir).
+    Aturan dipilih dari seluruh data, jadi hasil 'uji' baru benar-benar bersih kalau
+    aturan tidak diubah lagi setelah melihatnya — tapi tetap jauh lebih jujur daripada
+    satu angka gabungan. Kembalikan (ringkas_latih, ringkas_uji, tanggal_potong)."""
+    if tr is None or tr.empty:
+        return None, None, None
+    tgl = pd.to_datetime(tr["Tgl beli"])
+    potong = tgl.max() - pd.Timedelta(days=hari_uji)
+    latih = tr[tgl < potong].to_dict("records")
+    uji = tr[tgl >= potong].to_dict("records")
+    return _ringkas("latih", latih), _ringkas("uji", uji), potong.date()
+
+
+def simulasi_portofolio(tr: pd.DataFrame, modal: float = 4_500_000, porsi: float = 0.25,
+                        maks_posisi: int = 3, cadangan: float = 0.15) -> dict | None:
+    """Jalankan semua transaksi backtest seperti di rekening sungguhan:
+    maks `maks_posisi` saham sekaligus, tiap saham `porsi` x modal saat itu, kas cadangan
+    `cadangan` tidak dipakai. Transaksi yang datang saat slot/kas penuh dilewati."""
+    if tr is None or tr.empty or "Tgl jual" not in tr:
+        return None
+    t = tr.copy()
+    t["Tgl beli"] = pd.to_datetime(t["Tgl beli"])
+    t["Tgl jual"] = pd.to_datetime(t["Tgl jual"])
+    t = t.sort_values(["Tgl beli", "Kode"]).reset_index(drop=True)
+
+    kas, buka, diambil, dilewati = float(modal), [], [], 0
+
+    def tutup_sampai(tgl):
+        nonlocal kas
+        sisa = []
+        for p in sorted(buka, key=lambda x: x["jual"]):
+            if p["jual"] < tgl:
+                hasil = p["alokasi"] * p["pct"] / 100
+                kas += p["alokasi"] + hasil
+                diambil.append({"Tgl jual": p["jual"], "Laba Rp": hasil})
+            else:
+                sisa.append(p)
+        buka[:] = sisa
+
+    for _, x in t.iterrows():
+        tutup_sampai(x["Tgl beli"])
+        ekuitas = kas + sum(p["alokasi"] for p in buka)
+        alokasi = min(porsi * ekuitas, kas - cadangan * ekuitas)
+        if len(buka) >= maks_posisi or alokasi <= 0:
+            dilewati += 1
+            continue
+        kas -= alokasi
+        buka.append({"jual": x["Tgl jual"], "alokasi": alokasi, "pct": x["Hasil %"]})
+    tutup_sampai(pd.Timestamp.max)
+
+    if not diambil:
+        return None
+    hist = pd.DataFrame(diambil).sort_values("Tgl jual")
+    ekuitas = modal + hist["Laba Rp"].cumsum()
+    kurva = pd.Series(ekuitas.to_numpy(), index=hist["Tgl jual"].to_numpy())
+    puncak = kurva.cummax().clip(lower=modal)
+    dd = ((kurva / puncak) - 1).min() * 100
+    bulanan = hist.groupby(hist["Tgl jual"].dt.to_period("M"))["Laba Rp"].sum()
+    rentang = pd.period_range(t["Tgl beli"].min().to_period("M"),
+                              t["Tgl jual"].max().to_period("M"), freq="M")
+    bulanan = bulanan.reindex(rentang, fill_value=0.0)
+    jeda = t["Tgl beli"].drop_duplicates().sort_values().diff().dt.days.max()
+    return {
+        "modal_awal": modal,
+        "modal_akhir": float(kurva.iloc[-1]),
+        "total_pct": (kurva.iloc[-1] / modal - 1) * 100,
+        "per_bulan_rp": float(bulanan.mean()),
+        "bulan_untung": int((bulanan > 0).sum()),
+        "bulan_rugi": int((bulanan < 0).sum()),
+        "bulan_kosong": int((bulanan == 0).sum()),
+        "jumlah_bulan": len(bulanan),
+        "turun_terdalam_pct": float(dd),
+        "jeda_terlama_hari": int(jeda) if pd.notna(jeda) else 0,
+        "diambil": len(hist), "dilewati": dilewati,
+        "kurva": kurva, "bulanan": bulanan,
+    }

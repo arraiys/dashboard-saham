@@ -457,8 +457,72 @@ if mode_analisa.startswith("Backtest"):
                      use_container_width=True)
         k2.markdown("**Transaksi terakhir**")
         k2.dataframe(tr.sort_values("Tgl beli", ascending=False).head(50)
-                     .style.format({"Beli": "{:,.0f}", "Jual": "{:,.0f}", "Hasil %": "{:+.2f}%"}),
+                     .style.format({"Beli": "{:,.0f}", "Jual": "{:,.0f}", "Hasil %": "{:+.2f}%",
+                                    "Turun maks %": "{:+.1f}%"}),
                      hide_index=True, use_container_width=True)
+
+        if harian_bt:
+            from backtest import simulasi_portofolio, uji_luar_sampel  # noqa: E402
+
+            # ---------- 1. Uji data baru ----------
+            st.markdown("### 1️⃣ Uji data baru (1 tahun terakhir)")
+            latih, uji, potong = uji_luar_sampel(tr)
+            if latih and uji:
+                u1, u2 = st.columns(2)
+                u1.metric(f"Sebelum {potong:%d-%m-%Y}",
+                          f"{latih.get('Rata-rata %', 0):+.2f}%" if latih["Transaksi"] else "-",
+                          f"{latih['Transaksi']} transaksi", delta_color="off")
+                u2.metric(f"Sejak {potong:%d-%m-%Y}",
+                          f"{uji.get('Rata-rata %', 0):+.2f}%" if uji["Transaksi"] else "-",
+                          f"{uji['Transaksi']} transaksi", delta_color="off")
+                n_uji, v_uji = uji["Transaksi"], uji.get("Rata-rata %", 0)
+                if n_uji < 15:
+                    st.info(f"Transaksi 1 tahun terakhir baru {n_uji} — belum cukup untuk "
+                            "menilai. Coba DES likuid dengan saham lebih banyak.")
+                elif v_uji > 0.3:
+                    st.success("✅ Tetap untung di data 1 tahun terakhir → aturan ini kemungkinan "
+                               "bukan kebetulan.")
+                elif v_uji > 0:
+                    st.warning("🟡 Masih untung tapi tipis di 1 tahun terakhir → pakai lot kecil "
+                               "dan evaluasi tiap bulan.")
+                else:
+                    st.error("🔴 Rugi di 1 tahun terakhir → hasil gabungan kemungkinan terbantu "
+                             "periode lama. Jangan naikkan lot; evaluasi ulang aturannya.")
+                st.caption(f"Menang {uji.get('Menang %', 0):.0f}% • rugi terbesar "
+                           f"{uji.get('Rugi terbesar %', 0):+.1f}% (1 tahun terakhir). Catatan: "
+                           "60 saham dipilih dari likuiditas HARI INI, jadi hasil masa lalu bisa "
+                           "sedikit lebih bagus dari kenyataan.")
+
+            # ---------- 2. Simulasi portofolio ----------
+            st.markdown("### 2️⃣ Simulasi rekening dengan modal Anda")
+            s1, s2, s3 = st.columns(3)
+            modal_sim = s1.number_input("Modal awal (Rp)", 500_000, 10_000_000_000,
+                                        int(modal), 100_000, format="%d")
+            porsi_sim = s2.slider("Per saham (% modal)", 10, 40, 25, 5)
+            npos_sim = s3.slider("Maks posisi", 1, 5, 3, 1)
+            sim = simulasi_portofolio(tr, modal_sim, porsi_sim / 100, npos_sim, 0.15)
+            if sim:
+                m1, m2, m3 = st.columns(3)
+                m1.metric("Modal akhir", f"Rp{sim['modal_akhir']:,.0f}",
+                          f"{sim['total_pct']:+.1f}% total")
+                m2.metric("Rata-rata per bulan", f"Rp{sim['per_bulan_rp']:,.0f}")
+                m3.metric("Turun terdalam", f"{sim['turun_terdalam_pct']:.1f}%",
+                          delta_color="off")
+                st.caption(f"{sim['jumlah_bulan']} bulan: {sim['bulan_untung']} untung, "
+                           f"{sim['bulan_rugi']} rugi, {sim['bulan_kosong']} tanpa transaksi • "
+                           f"jeda terlama tanpa sinyal {sim['jeda_terlama_hari']} hari • "
+                           f"{sim['diambil']} transaksi diambil, {sim['dilewati']} dilewati "
+                           "(slot/kas penuh). Biaya 0,4% sudah dipotong; lot dibulatkan tidak "
+                           "dihitung.")
+                st.line_chart(sim["kurva"].rename("Modal (Rp)"), height=220)
+                with st.expander("Hasil per bulan (Rp)"):
+                    bln = sim["bulanan"].rename("Laba/rugi Rp").to_frame()
+                    bln.index = bln.index.strftime("%b %Y")
+                    st.dataframe(bln.style.format("{:+,.0f}"), use_container_width=True)
+                st.caption("Gunakan ini sebagai gambaran realistis: ada bulan rugi dan bulan "
+                           "tanpa sinyal. Kalau rekening nyata Anda jauh lebih buruk dari "
+                           "simulasi, biasanya penyebabnya eksekusi (beli di luar sinyal, SL "
+                           "tidak dipasang), bukan sinyalnya.")
     else:
         st.info("Tidak ada transaksi untuk kombinasi ini.")
     st.stop()
