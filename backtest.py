@@ -34,8 +34,8 @@ CARA_MASUK = {
     "Pullback 0,5x ATR + tunggu pantulan + IHSG": ("pantul_ihsg", 0.5),
     "Pullback 0,5x ATR + IHSG + harga wajar (≤1,5 ATR di atas EMA20)": ("limit_ihsg_wajar", 0.5),
     "Tunggu pantulan + IHSG + harga wajar": ("pantul_ihsg_wajar", 0.5),
-    "Tunggu pantulan + IHSG + Early ≥3/4": ("pantul_ihsg_early3", 0.5),
-    "Tunggu pantulan + IHSG + Early 4/4": ("pantul_ihsg_early4", 0.5),
+    "Aturan app + Early ≥3/4 (pantulan + IHSG + wajar)": ("pantul_ihsg_wajar_early3", 0.5),
+    "Aturan app + Early 4/4 (pantulan + IHSG + wajar)": ("pantul_ihsg_wajar_early4", 0.5),
 }
 MAKS_REGANG = 1.5       # "harga wajar": maksimal 1,5x ATR di atas EMA20
 LIMIT_HARI = 2          # antrean beli berlaku 2 hari bursa
