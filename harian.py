@@ -23,16 +23,16 @@ def _batas(x, lo, hi):
 
 def skor_potensi(tt, rs, vol, skor, regang, risiko_pct, liar, early_n=0) -> int:
     """Skor potensi profit 0–100 untuk mengurutkan saham dalam status yang sama.
-    Bobot: tren 20, kekuatan relatif 15, volume 15, momentum 10, posisi harga 10, jarak SL 10,
-    Early Detection 20 (higher low, EMA9 naik, RSI naik, OBV naik — 5 poin per cek).
-    Penalti: volume < 0,5x, saham liar, harga sudah lari jauh (MAHAL)."""
-    n = 20 * tt / 8
-    n += 15 * (rs or 0) / 99
-    n += 15 * _batas(vol, 0, 2) / 2
-    n += 10 * (_batas(skor, -5, 5) + 5) / 10
+    Bobot: tren 25, kekuatan relatif 20, volume 20, momentum 15, posisi harga 10, jarak SL 10.
+    Penalti: volume < 0,5x, saham liar, harga sudah lari jauh (MAHAL).
+    early_n tidak dipakai: backtest 17 Des 2026 menunjukkan filter Early justru membuang
+    transaksi terbaik (pantulan setelah pullback), jadi Early hanya tampil sebagai info."""
+    n = 25 * tt / 8
+    n += 20 * (rs or 0) / 99
+    n += 20 * _batas(vol, 0, 2) / 2
+    n += 15 * (_batas(skor, -5, 5) + 5) / 10
     n += 10 * (1 if 0 <= regang <= 1 else 0.5 if 1 < regang <= MAKS_REGANG else 0)
     n += 10 * _batas((MAKS_SL - risiko_pct) / (MAKS_SL - 3), 0, 1)
-    n += 5 * early_n
     if vol < 0.5:
         n -= 15
     if liar > LIAR_BATAS:

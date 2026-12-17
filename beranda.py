@@ -510,7 +510,7 @@ else:
             ea = b.get("early", {})
             if ea:
                 tanda = lambda k: "✓" if ea.get(k) else "✗"
-                info += (f"<br>Early {b['early_n']}/4: Higher low {tanda('hl')} · EMA9↑ {tanda('ema9')}"
+                info += (f"<br>Info Early {b['early_n']}/4: Higher low {tanda('hl')} · EMA9↑ {tanda('ema9')}"
                          f" · RSI↑ {tanda('rsi')} · OBV↑ {tanda('obv')}")
             if b["status"] == "BELI":
                 if no == 1:
