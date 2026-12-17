@@ -8,7 +8,7 @@ Logika sama dengan tampilan lama (pages/), hanya dipisah agar bisa dipakai app.p
 import numpy as np
 import pandas as pd
 
-from backtest import MAKS_REGANG, cek_pantulan
+from backtest import MAKS_REGANG, cek_early, cek_pantulan
 from intraday import TAMBANG
 from sinyal import analisa, bulatkan
 from trend import LIAR_BATAS, gerak_liar, rs_rank, skor_tt, trend_template
@@ -21,17 +21,18 @@ def _batas(x, lo, hi):
     return max(lo, min(hi, x))
 
 
-def skor_potensi(tt, rs, vol, skor, regang, risiko_pct, liar) -> int:
+def skor_potensi(tt, rs, vol, skor, regang, risiko_pct, liar, early_n=0) -> int:
     """Skor potensi profit 0–100 untuk mengurutkan saham dalam status yang sama.
-    Bobot: tren 25, kekuatan relatif 20, volume 20, momentum 15, posisi harga 10, jarak SL 10.
+    Bobot: tren 20, kekuatan relatif 15, volume 15, momentum 10, posisi harga 10, jarak SL 10,
+    Early Detection 20 (higher low, EMA9 naik, RSI naik, OBV naik — 5 poin per cek).
     Penalti: volume < 0,5x, saham liar, harga sudah lari jauh (MAHAL)."""
-    n = 25 * tt / 8
-    n += 20 * (rs or 0) / 99
-    n += 20 * _batas(vol, 0, 2) / 2
-    n += 15 * (_batas(skor, -5, 5) + 5) / 10
-    # Paling bagus dekat EMA20 (0–1x ATR di atasnya); di bawah EMA20 atau terlalu jauh = kurang
+    n = 20 * tt / 8
+    n += 15 * (rs or 0) / 99
+    n += 15 * _batas(vol, 0, 2) / 2
+    n += 10 * (_batas(skor, -5, 5) + 5) / 10
     n += 10 * (1 if 0 <= regang <= 1 else 0.5 if 1 < regang <= MAKS_REGANG else 0)
-    n += 10 * _batas((MAKS_SL - risiko_pct) / (MAKS_SL - 3), 0, 1)   # SL ≤3% nilai penuh
+    n += 10 * _batas((MAKS_SL - risiko_pct) / (MAKS_SL - 3), 0, 1)
+    n += 5 * early_n
     if vol < 0.5:
         n -= 15
     if liar > LIAR_BATAS:
@@ -119,14 +120,20 @@ def nilai_harian(semua: dict, ihsg_lemah: bool) -> list:
                 "Ditahan: IHSG di bawah EMA20" if ihsg_lemah else "Tunggu sinyal baru")
         if sinyal not in URUT:
             continue
+        try:
+            e_ = cek_early(d).iloc[-1]
+            early = {k: bool(e_[k]) for k in ("hl", "ema9", "rsi", "obv")}
+        except Exception:
+            early = {"hl": False, "ema9": False, "rsi": False, "obv": False}
+        early_n = sum(early.values())
         potensi = skor_potensi(nilai_tt, rs, r["VolRasio"], r["skor"], regang,
-                               r["risiko_%"], liar)
+                               r["risiko_%"], liar, early_n)
         baris.append({
             "kode": kode, "status": sinyal, "harga": float(r["harga"]), "chg": chg,
             "beli": float(harga_beli), "sl": float(sl), "tp": float(tp),
             "catatan": catatan, "tambang": kode in TAMBANG,
             "tren": nilai_tt, "rs": rs, "vol": r["VolRasio"], "skor": r["skor"],
-            "_lolos": lolos, "tgl": d.index[-1], "potensi": potensi,
+            "_lolos": lolos, "tgl": d.index[-1], "potensi": potensi, "early": early, "early_n": early_n,
         })
 
     baris.sort(key=lambda b: (URUT[b["status"]], -b["potensi"]))

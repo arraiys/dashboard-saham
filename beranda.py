@@ -507,6 +507,11 @@ else:
             info = (f"Potensi {b['potensi']}/100 · Tren {b['tren']}/8 · RS "
                     f"{b['rs'] if b['rs'] is not None else '-'} · Volume {b['vol']:.1f}x"
                     + (" · ⚠️ tambang" if b["tambang"] else ""))
+            ea = b.get("early", {})
+            if ea:
+                tanda = lambda k: "✓" if ea.get(k) else "✗"
+                info += (f"<br>Early {b['early_n']}/4: Higher low {tanda('hl')} · EMA9↑ {tanda('ema9')}"
+                         f" · RSI↑ {tanda('rsi')} · OBV↑ {tanda('obv')}")
             if b["status"] == "BELI":
                 if no == 1:
                     st.markdown('<div class="h2">Beli besok pagi</div>', unsafe_allow_html=True)

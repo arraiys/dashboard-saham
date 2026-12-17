@@ -34,6 +34,8 @@ CARA_MASUK = {
     "Pullback 0,5x ATR + tunggu pantulan + IHSG": ("pantul_ihsg", 0.5),
     "Pullback 0,5x ATR + IHSG + harga wajar (≤1,5 ATR di atas EMA20)": ("limit_ihsg_wajar", 0.5),
     "Tunggu pantulan + IHSG + harga wajar": ("pantul_ihsg_wajar", 0.5),
+    "Tunggu pantulan + IHSG + Early ≥3/4": ("pantul_ihsg_early3", 0.5),
+    "Tunggu pantulan + IHSG + Early 4/4": ("pantul_ihsg_early4", 0.5),
 }
 MAKS_REGANG = 1.5       # "harga wajar": maksimal 1,5x ATR di atas EMA20
 LIMIT_HARI = 2          # antrean beli berlaku 2 hari bursa
@@ -59,6 +61,24 @@ def _bawah(h):
 def _atas(h):
     t = _tick(h)
     return np.ceil(h / t) * t
+
+
+def cek_early(d: pd.DataFrame) -> pd.DataFrame:
+    """4 cek 'Early Detection' per hari (butuh kolom High/Low/Close/Volume/EMA9/RSI):
+    - hl   : higher low  → low terendah 5 hari terakhir > low terendah 10 hari sebelumnya
+    - ema9 : EMA9 mengarah naik (lebih tinggi dari 3 hari lalu)
+    - rsi  : RSI bergerak naik (lebih tinggi dari 3 hari lalu)
+    - obv  : tidak ada distribusi → OBV naik dibanding 10 hari lalu"""
+    c, l, v = d["Close"], d["Low"], d["Volume"]
+    arah = np.sign(c.diff()).fillna(0)
+    obv = (arah * v).cumsum()
+    e = pd.DataFrame(index=d.index)
+    e["hl"] = l.rolling(5).min() > l.shift(5).rolling(10).min()
+    e["ema9"] = d["EMA9"] > d["EMA9"].shift(3)
+    e["rsi"] = d["RSI"] > d["RSI"].shift(3)
+    e["obv"] = obv > obv.shift(10)
+    e["n"] = e[["hl", "ema9", "rsi", "obv"]].sum(axis=1)
+    return e
 
 
 def sinyal_historis(df, atr_sl=1.5, tt_min=7, maks_sl=8, hindari_liar=True):
@@ -98,6 +118,7 @@ def sinyal_historis(df, atr_sl=1.5, tt_min=7, maks_sl=8, hindari_liar=True):
         beli &= ~liar
 
     d["beli"] = beli.fillna(False)
+    d["early_n"] = cek_early(d)["n"]
     return d
 
 
@@ -132,6 +153,10 @@ def uji_saham(kode, d, jenis, nilai, masuk_jenis="open", masuk_nilai=None, ihsg_
     idx = d.index
     n, hasil, bebas_mulai = len(d), [], 0
     ema20 = d["EMA20"].to_numpy(float)
+    for k_ in (4, 3):
+        if f"_early{k_}" in masuk_jenis:
+            beli = beli & (d["early_n"].to_numpy(float) >= k_)
+            masuk_jenis = masuk_jenis.replace(f"_early{k_}", "")
     if "_wajar" in masuk_jenis:
         beli = beli & (d["regang"].to_numpy(float) <= MAKS_REGANG)
         masuk_jenis = masuk_jenis.replace("_wajar", "")
@@ -262,7 +287,7 @@ def jalankan(data, atr_sl=1.5, tt_min=7, maks_sl=8, hindari_liar=True, ihsg_df=N
     ihsg_ok = ihsg_di_atas_ema20(ihsg_df)
     peta, jumlah, semua = {}, {}, {}
     for m_nama, (m_jenis, m_nilai) in CARA_MASUK.items():
-        if m_jenis.endswith("_ihsg") and ihsg_ok is None:
+        if "_ihsg" in m_jenis and ihsg_ok is None:
             continue
         for s_nama, (jenis, nilai) in STRATEGI.items():
             tr = [t for kode, d in sinyal.items()
