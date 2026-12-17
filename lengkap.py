@@ -156,7 +156,8 @@ with st.sidebar:
                  "ditandai ⚠️ liar dan BELI diturunkan (Harian → PANTAU, Intraday → PANTAU).")
         mode_analisa = st.radio("Mode analisa",
                                 ["Harian (swing)", "Intraday 15m (SahamAI)",
-                                 "Backtest Harian (3 tahun)", "Backtest Intraday (60 hari)"])
+                                 "Backtest Harian (3 tahun)", "Backtest Intraday (60 hari)",
+                                 "Backtest BSJP (3 tahun)"])
         if mode_analisa in ("Harian (swing)", "Backtest Harian (3 tahun)"):
             periode = st.selectbox("Periode data", ["6mo", "1y", "2y"], index=1)
             atr_sl = st.slider("Jarak Stop Loss (x ATR)", 1.0, 3.0, 1.5, 0.1)
@@ -341,6 +342,87 @@ if mode_analisa.startswith("Backtest"):
     @st.cache_data(ttl=6 * 3600, show_spinner=False)
     def muat_harian_1y(kode_tuple):
         return ambil_banyak(list(kode_tuple), "1y")
+
+    if mode_analisa.startswith("Backtest BSJP"):
+        import backtest_bsjp as bsjp  # noqa: E402
+        st.subheader("Backtest BSJP — Beli Sore Jual Pagi")
+        st.caption(f"Beli di harga PENUTUPAN hari sinyal, jual besoknya. Data harian ±3 tahun, "
+                   f"{len(kode_list)} saham. Syarat dasar: naik 2–7%, volume ≥1,5x rata-rata 20 "
+                   "hari, tutup dekat high (≤1,5% dari high & di 30% teratas rentang hari itu), di "
+                   "atas EMA20 yang naik, nilai transaksi ≥Rp10 M/hari. Biaya 0,4% dipotong. "
+                   "Bila TP & cut sama-sama tersentuh dalam sehari, dianggap cut dulu.")
+        with st.spinner("Mengambil data 3 tahun & menguji BSJP (pertama kali ±1–2 menit)..."):
+            data_bt = muat_backtest(tuple(kode_list))
+            try:
+                ihd = muat_ihsg_3y()
+            except Exception:
+                ihd = None
+            hasil_b = bsjp.jalankan(data_bt, ihd)
+        MIN_B = 30
+        terbaik, nilai_terbaik = None, -99
+        for k_, isi in hasil_b.items():
+            for j_, (r_, _) in isi.items():
+                if r_.get("Transaksi", 0) >= MIN_B and r_["Rata-rata %"] > nilai_terbaik:
+                    terbaik, nilai_terbaik = (k_, j_), r_["Rata-rata %"]
+        if terbaik and nilai_terbaik > 0:
+            r_ = hasil_b[terbaik[0]][terbaik[1]][0]
+            st.success(f"Terbaik (≥{MIN_B} transaksi): **{terbaik[0]}** + **{terbaik[1]}** → "
+                       f"{r_['Rata-rata %']:+.2f}% bersih per transaksi, menang "
+                       f"{r_['Menang %']:.0f}%, {r_['Transaksi']} transaksi.")
+        elif terbaik:
+            st.error("Semua kombinasi BSJP (≥30 transaksi) RUGI setelah biaya. Jangan dipakai.")
+        else:
+            st.warning("Transaksi terlalu sedikit untuk disimpulkan.")
+        st.markdown("**Hasil per kriteria** — 🟢 untung · 🔴 rugi · ⚪ transaksi <30. "
+                    "Format: rata-rata bersih · menang % · jumlah transaksi · rugi terbesar")
+        for k_, isi in hasil_b.items():
+            with st.container(border=True):
+                st.markdown(f"**{k_}**")
+                baris_ = []
+                for j_, (r_, _) in isi.items():
+                    n_ = r_.get("Transaksi", 0)
+                    if not n_:
+                        baris_.append(f"- ⚪ {j_}: tidak ada transaksi")
+                        continue
+                    ikon = "⚪" if n_ < MIN_B else ("🟢" if r_["Rata-rata %"] > 0 else "🔴")
+                    tb = "**" if (k_, j_) == terbaik else ""
+                    baris_.append(f"- {ikon} {j_}: {tb}{r_['Rata-rata %']:+.2f}%{tb} · menang "
+                                  f"{r_['Menang %']:.0f}% · {n_} transaksi · rugi terbesar "
+                                  f"{r_['Rugi terbesar %']:.1f}%")
+                st.markdown("\n".join(baris_))
+        st.markdown("#### Detail satu kombinasi")
+        k_pil = st.selectbox("Kriteria", list(hasil_b))
+        j_pil = st.selectbox("Cara jual", list(hasil_b[k_pil]),
+                             index=list(hasil_b[k_pil]).index("TP 1,5% + cut di bawah low kemarin"))
+        r_, tr_ = hasil_b[k_pil][j_pil]
+        if r_.get("Transaksi", 0):
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Menang", f"{r_['Menang %']:.0f}%")
+            c2.metric("Rata-rata bersih", f"{r_['Rata-rata %']:+.2f}%")
+            c3.metric("Transaksi", r_["Transaksi"])
+            c1.metric("Rata menang", f"{r_['Rata menang %']:+.2f}%")
+            c2.metric("Rata kalah", f"{r_['Rata kalah %']:+.2f}%")
+            c3.metric("Profit factor", f"{r_['Profit factor']:.2f}")
+            impas = (-r_["Rata kalah %"] / (r_["Rata menang %"] - r_["Rata kalah %"]) * 100
+                     if r_["Rata menang %"] > r_["Rata kalah %"] else 100)
+            st.caption(f"Dengan rata menang {r_['Rata menang %']:+.2f}% dan rata kalah "
+                       f"{r_['Rata kalah %']:+.2f}%, win rate minimal untuk impas ±{impas:.0f}%. "
+                       f"Rugi terbesar {r_['Rugi terbesar %']:.1f}% (biasanya karena gap down).")
+            g_ = tr_["Gap buka %"]
+            st.markdown(f"**Harga buka besok paginya:** naik {(g_ > 0).mean() * 100:.0f}% · "
+                        f"datar {(g_ == 0).mean() * 100:.0f}% · turun {(g_ < 0).mean() * 100:.0f}% "
+                        f"· gap down ≤−3%: {(g_ <= -3).sum()} kali")
+            st.markdown("**Cara keluar:** " + " · ".join(
+                f"{k} {v}" for k, v in tr_["Keluar"].value_counts().items()))
+            with st.expander("30 transaksi terakhir"):
+                st.dataframe(tr_.sort_values("Tgl beli").tail(30).iloc[::-1]
+                             .style.format({"Beli": "{:,.0f}", "Jual": "{:,.0f}",
+                                            "Gap buka %": "{:+.2f}", "Hasil %": "{:+.2f}"}),
+                             use_container_width=True, hide_index=True)
+        st.caption("Catatan: data harian tidak memuat urutan harga, VWAP, atau data asing/broker. "
+                   "Saham dipilih dari likuiditas hari ini, jadi hasil masa lalu bisa sedikit "
+                   "lebih bagus dari kenyataan.")
+        st.stop()
 
     if mode_analisa.startswith("Backtest Intraday"):
         st.subheader("Backtest Intraday 15m — apakah aturan scalping untung?")
