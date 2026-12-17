@@ -45,7 +45,8 @@ st.markdown("""
 html, body, [class*="css"], .stMarkdown, .stCaption, button, input, textarea {
   font-family: 'Inter', system-ui, sans-serif !important;}
 .stApp {background: var(--bg);}
-[data-testid="stToolbar"], [data-testid="stToolbarActions"], .stDeployButton {display:none !important;}
+[data-testid="stToolbarActions"], .stDeployButton {display:none !important;}
+[data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapsedControl"] {display:flex !important; visibility: visible !important;}
 header[data-testid="stHeader"] {background: transparent;}
 .block-container {padding-top: 3.2rem; padding-bottom: 3rem; max-width: 520px;}
 .judul {font-size: 2.6rem; line-height: 1.15; font-weight: 800; letter-spacing: -.3px; margin: 0; color: var(--teks);}
@@ -635,5 +636,9 @@ with st.expander("📲 Pasang di layar utama HP"):
                 "aplikasi biasa. Simpan setelah mengisi Modal & Cek Posisi agar isinya ikut "
                 "tersimpan.")
 
-st.caption("Tabel lengkap & Backtest: menu » kiri atas → Versi lengkap. Bukan ajakan jual/beli; "
-           "selalu cek ulang sebelum transaksi.")
+try:
+    st.page_link("lengkap.py", label="Buka Versi lengkap (tabel, grafik, Backtest)", icon="📊",
+                 use_container_width=True)
+except Exception:
+    st.caption("Tabel lengkap & Backtest: menu » kiri atas → Versi lengkap.")
+st.caption("Bukan ajakan jual/beli; selalu cek ulang sebelum transaksi.")

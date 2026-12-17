@@ -22,6 +22,10 @@ from backtest import MAKS_REGANG, cek_pantulan  # noqa: E402
 from trend import LIAR_BATAS, RS_MIN, gerak_liar, rs_rank, skor_tt, trend_template
 
 st.set_page_config(page_title="Sinyal Syariah — Lengkap", page_icon="📊", layout="wide")
+try:
+    st.page_link("beranda.py", label="⬅️ Kembali ke Sinyal (HP)")
+except Exception:
+    pass
 st.title("📈 Dashboard Sinyal Saham Syariah")
 
 import datetime as dt
